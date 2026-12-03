@@ -20,13 +20,16 @@ def evaluate_hook_payload(raw_json: str) -> tuple[dict[str, Any], int]:
 
         return handle_hook_lifecycle(raw_json, evaluate)
     except Exception as exc:
-        return (
-            {
-                "decision": "deny",
-                "reason": f"[CEH SAFETY GATE ERROR] Exceção inesperada na API ({exc}). Execução bloqueada (fail-closed).",
-            },
-            0,
+        reason = (
+            f"[CEH SAFETY GATE ERROR] Exceção inesperada na API ({exc}). "
+            "Execução bloqueada (fail-closed)."
         )
+        try:
+            from adapters.fallback import get_fallback_response
+
+            return get_fallback_response(raw_json, reason)
+        except Exception:
+            return ({"decision": "deny", "reason": reason}, 0)
 
 
 def evaluate_command(
