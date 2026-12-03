@@ -120,10 +120,28 @@ class TestCehCoreApi(unittest.TestCase):
 
     def test_evaluate_hook_payload_unexpected_exception_fail_closed(self) -> None:
         with patch("hook_context.handle_hook_lifecycle", side_effect=RuntimeError("boom")):
-            resp, code = evaluate_hook_payload('{"toolCall": {"name": "run_command"}}')
-        self.assertEqual(code, 0)
-        self.assertEqual(resp.get("decision"), "deny")
-        self.assertIn("boom", resp.get("reason", ""))
+            resp_agy, code_agy = evaluate_hook_payload('{"toolCall": {"name": "run_command"}}')
+            self.assertEqual(code_agy, 0)
+            self.assertEqual(resp_agy.get("decision"), "deny")
+            self.assertIn("boom", resp_agy.get("reason", ""))
+
+            claude_payload = json.dumps({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "# comment"},
+                "cwd": "/tmp",
+            })
+            resp_claude, code_claude = evaluate_hook_payload(claude_payload)
+            self.assertEqual(code_claude, 2)
+            hso = resp_claude.get("hookSpecificOutput", {})
+            self.assertEqual(hso.get("permissionDecision"), "deny")
+            self.assertIn("boom", hso.get("permissionDecisionReason", ""))
+
+            muse_payload = json.dumps({"turn_id": "turn-1", "command": "git status"})
+            resp_muse, code_muse = evaluate_hook_payload(muse_payload)
+            self.assertEqual(code_muse, 0)
+            self.assertEqual(resp_muse.get("decision"), "block")
+            self.assertIn("boom", resp_muse.get("reason", ""))
 
 
 if __name__ == "__main__":
