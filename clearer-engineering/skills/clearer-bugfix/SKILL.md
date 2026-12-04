@@ -227,4 +227,4 @@ Ao concluir o Gate 4, emita o relatório padronizado em memória:
 > Responda `sim` para que a skill nativa `learned-lesson` registre o aprendizado no padrão canônico (dev-memory MCP ou `.dev-memory/learned-lessons.jsonl`), prevenindo que qualquer agente volte a cometer este erro.
 ```
 
-Se o desenvolvedor responder `sim`, o agente ativa a skill nativa **[`learned-lesson`](file:///home/nandodev/projects/clearer-engineering-harness/clearer-engineering/skills/learned-lesson/SKILL.md)** para registrar o aprendizado com o payload estruturado.
+Se o desenvolvedor responder `sim`, o agente ativa a skill nativa **[`learned-lesson`](../learned-lesson/SKILL.md)** para registrar o aprendizado com o payload estruturado.

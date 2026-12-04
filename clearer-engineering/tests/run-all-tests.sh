@@ -486,6 +486,10 @@ run_test "System One Decisions Engine: Bateria atômica L1.5, Invariante 7 e Qua
 run_test "Test Runner Docker Service: Suporte a docker_service host/none e regressão de dispatch" \
     "python3 '$PLUGIN_DIR/tests/test_runner_docker_service.py' >/dev/null 2>&1"
 
+# 49. CEH Core Public API Suite (ST-02)
+run_test "CEH Core Public API: Contrato ceh_core.api v1.0 e fail-closed (ST-02)" \
+    "PYTHONPATH='$PLUGIN_DIR/scripts' python3 '$PLUGIN_DIR/tests/test_ceh_core_api.py' >/dev/null 2>&1"
+
 
 
 if [[ "$CEH_PARALLEL_POOL" -eq 1 ]]; then

@@ -38,6 +38,8 @@ __pycache__/
 .coverage
 htmlcov/
 .mypy_cache/
+.venv/
+*.egg-info/
 
 # Node.js
 node_modules/
