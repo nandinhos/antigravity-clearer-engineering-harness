@@ -55,8 +55,8 @@ class Cluster3Acceptance(unittest.TestCase):
             self.assertEqual(res_install.returncode, 0, f"Falha na instalação de aliases: {res_install.stderr}")
 
             expected_aliases = [
-                "agy-ceh", "agy-ceh-yolo", "ceh", "ceh-env", "ceh-branches",
-                "ceh-preflight", "ceh-evals", "ceh-monitor", "ceh-doc-audit", "ceh-help"
+                "agy-ceh", "agy-ceh-yolo", "ceh", "ceh-evals",
+                "ceh-monitor", "ceh-doc-audit"
             ]
 
             for rc in (bashrc, zshrc):

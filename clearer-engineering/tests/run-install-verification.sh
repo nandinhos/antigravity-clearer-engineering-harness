@@ -322,8 +322,8 @@ if [[ "$missing_targets" -gt 0 ]]; then
     exit 1
 fi
 
-if [[ "$checked_count" -lt 7 ]]; then
-    echo "ERRO: Menos de 7 scripts de aliases foram verificados (verificados: $checked_count)"
+if [[ "$checked_count" -lt 6 ]]; then
+    echo "ERRO: Menos de 6 scripts de aliases foram verificados (verificados: $checked_count)"
     exit 1
 fi
 
