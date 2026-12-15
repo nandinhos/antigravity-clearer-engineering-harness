@@ -31,8 +31,12 @@ def resolve_wrapped_git_push(seg: str, probe_base: Path, depth: int = 0) -> tupl
     """Desembrulha wrappers shell (bash -c, eval, env -S) para validar git push com cwd nao resolvido."""
     if depth > 3:
         raise ValueError(_UNRESOLVED_PUSH_MSG)
-    inner = extract_shell_c_command(seg)
     toks = tokenize_command(seg, posix=True)
+    if toks:
+        wrap_base, _, w_unres, _, _, _ = resolve_target_context(toks, probe_base)
+        if not w_unres and wrap_base != probe_base and wrap_base.is_dir():
+            probe_base = wrap_base
+    inner = extract_shell_c_command(seg)
     if inner is None:
         _, inner = resolve_command_head(toks) if toks else (0, None)
     if inner is None:
@@ -49,13 +53,14 @@ def resolve_wrapped_git_push(seg: str, probe_base: Path, depth: int = 0) -> tupl
     for subseg in subsegs:
         sub_toks = tokenize_command(subseg, posix=True)
         next_base, _, is_unres, is_pers, _, _ = resolve_target_context(sub_toks, cur_base)
+        seg_base = next_base if (not is_unres and next_base != cur_base and next_base.is_dir()) else cur_base
         if is_pers:
             if not is_unres and next_base.is_dir():
                 cur_base = next_base
             else:
                 all_git = False
             continue
-        is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(subseg, base_cwd=cur_base)
+        is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(subseg, base_cwd=seg_base)
         if git_err and re.search(r"\bpush\b", subseg):
             raise ValueError(_UNRESOLVED_PUSH_MSG)
         if is_git and subcmd == "push":
@@ -65,7 +70,7 @@ def resolve_wrapped_git_push(seg: str, probe_base: Path, depth: int = 0) -> tupl
         elif is_git and repo_root is not None and (repo_root / ".git").exists():
             roots.append(repo_root.resolve())
         elif re.search(r"\bgit\b[\s\S]*\bpush\b", subseg):
-            w_roots, w_all = resolve_wrapped_git_push(subseg, cur_base, depth + 1)
+            w_roots, w_all = resolve_wrapped_git_push(subseg, seg_base, depth + 1)
             roots.extend(w_roots)
             if not w_all:
                 all_git = False

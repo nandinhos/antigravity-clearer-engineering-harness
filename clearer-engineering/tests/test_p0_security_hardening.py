@@ -213,6 +213,14 @@ class TestP0SecurityHardening(unittest.TestCase):
             self.assertEqual(req_cd.cwd, no_ci_repo.resolve())
             self.assertEqual(evaluate(req_cd).decision, "allow")
 
+            for env_c_cmd in (
+                f"env -C {no_ci_repo} bash -c 'git push origin dev'",
+                f"bash -c 'env -C {no_ci_repo} git push origin dev'",
+            ):
+                req_env_c = ClaudeCodeAdapter().parse({"tool_name": "Bash", "cwd": "/caminho/inexistente/ceh", "tool_input": {"command": env_c_cmd}})
+                self.assertEqual(req_env_c.cwd, no_ci_repo.resolve(), env_c_cmd)
+                self.assertEqual(evaluate(req_env_c).decision, "allow", env_c_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()
