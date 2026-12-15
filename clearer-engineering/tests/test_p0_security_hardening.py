@@ -160,6 +160,23 @@ class TestP0SecurityHardening(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0, f"diff-audit deveria falhar em segredo staged: {res.stdout}")
         self.assertNotIn(fake_tok, res.stdout)
 
+    def test_12_codex_pr37_deno_catastrophic_and_cert_unwrap(self) -> None:
+        deno_mixed = "deno eval 'new Deno.Command(\"rm\", {args:[\"-rf\",\"data\"]}).outputSync(); Deno.removeSync(\"/etc\", {recursive:true})'"
+        dec = evaluate(Request(command=deno_mixed, cwd=self.repo_dir, explicit_env="staging"))
+        self.assertEqual(dec.decision, "deny", f"Deno ask não deveria mascarar removeSync(/etc): {dec}")
+        self.assertEqual(dec.use_case, "CATASTROPHIC")
+
+        for safe_cmd in (
+            'eval "cat .ceh/last-ci-run.json"',
+            'env -S "cat .ceh/last-ci-run.json"',
+        ):
+            res_allow = evaluate(Request(command=safe_cmd, cwd=self.repo_dir, explicit_env="development"))
+            self.assertEqual(res_allow.decision, "allow", f"Leitura wrapper deveria ser allow: {safe_cmd} -> {res_allow}")
+
+        res_redir = evaluate(Request(command='eval "cat x > .ceh/last-ci-run.json"', cwd=self.repo_dir, explicit_env="development"))
+        self.assertEqual(res_redir.decision, "deny")
+        self.assertEqual(res_redir.use_case, "CERTIFICATE_INTEGRITY")
+
 
 if __name__ == "__main__":
     unittest.main()

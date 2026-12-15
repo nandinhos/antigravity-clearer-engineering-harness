@@ -265,11 +265,14 @@ def evaluate_deno_bun_command(
         return None
 
     extracted_cmds = _extract_deno_bun_commands(code)
+    best_sub: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
         for cmd in extracted_cmds:
             sub_res = eval_fn(cmd, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-            if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
+            if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny":
                 return sub_res
+            if sub_res[0] == "ask" and best_sub is None:
+                best_sub = sub_res
 
     pattern = DENO_DESTRUCTIVE_APIS if family == "deno" else BUN_DESTRUCTIVE_APIS
     has_dynamic_spawn = bool(
@@ -277,7 +280,7 @@ def evaluate_deno_bun_command(
         or (family == "bun" and re.search(r"\bBun\.(?:spawn|spawnSync|\$)", code) and not extracted_cmds)
     )
     if not pattern.search(code) and not has_dynamic_spawn:
-        return None
+        return best_sub
 
     for match in STRING_LITERAL_RE.finditer(code):
         raw_val = match.group(1) if match.group(1) is not None else match.group(2)
@@ -292,5 +295,4 @@ def evaluate_deno_bun_command(
         if is_cat:
             return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
-    desc = f"script inline destrutivo ({family})"
-    return _format_env_decision(family.upper(), desc, env, env_evidence)
+    return best_sub if best_sub is not None else _format_env_decision(family.upper(), f"script inline destrutivo ({family})", env, env_evidence)

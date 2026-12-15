@@ -15,6 +15,7 @@ from ceh_core.rules import (
     CATASTROPHIC_PATTERNS,
     SAFE_DEV_PATTERNS,
     USE_CASE_DESTRUCTIVE_PATTERNS,
+    has_cert_write_redirect,
     is_cert_tampering,
 )
 from ceh_core.lexer import (
@@ -107,10 +108,9 @@ def evaluate_subcommand(
     sub_eval = re.sub(r"^\s*rtk(?:\s+proxy)?\s+", "", sub_raw)
     sub_norm = normalize_command_for_evaluation(sub_eval)
 
-    # 0. Protecao de Integridade do Certificado de CI (G9, PR-10) — executa ANTES de qualquer desembrulho
-    is_tampering, cert_reason = is_cert_tampering(sub_eval, base_cwd=base_cwd)
-    if is_tampering:
-        return ("deny", cert_reason, env, "CERTIFICATE_INTEGRITY")
+    # 0a. Redirecionamento externo para certificado de CI ANTES do desembrulho (eval "cat x > .ceh/...")
+    has_redir, redir_reason = has_cert_write_redirect(sub_eval, base_cwd=base_cwd)
+    if has_redir: return ("deny", redir_reason, env, "CERTIFICATE_INTEGRITY")
 
     candidate: tuple[str, str, str, str] | None = None
 
@@ -132,6 +132,10 @@ def evaluate_subcommand(
         h_idx, string_exec = resolve_command_head(sub_tokens)
         if string_exec is not None:
             return eval_command_fn(string_exec, explicit_env=explicit_env, base_cwd=base_cwd, depth=depth + 1, env_floor=env)
+
+        # 0b. Classificacao completa de .ceh/ apos desembrulho de wrappers string-exec (eval / env -S)
+        is_tampering, cert_reason = is_cert_tampering(sub_eval, base_cwd=base_cwd)
+        if is_tampering: return ("deny", cert_reason, env, "CERTIFICATE_INTEGRITY")
 
         if scan_suffixes:
             ANALYZED_HEADS = {
