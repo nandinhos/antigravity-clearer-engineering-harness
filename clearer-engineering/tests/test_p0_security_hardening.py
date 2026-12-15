@@ -55,6 +55,9 @@ class TestP0SecurityHardening(unittest.TestCase):
             "FOO=1 cat .ceh/last-ci-run.json",
             "env -u FOO cat .ceh/last-ci-run.json",
             "python3 -m json.tool --indent 2 .ceh/last-ci-run.json",
+            "rtk proxy cat .ceh/last-ci-run.json",
+            "(cat .ceh/last-ci-run.json)",
+            "{ cat .ceh/last-ci-run.json; }",
         ]
         for cmd in cmds:
             dec = evaluate(Request(command=cmd, cwd=self.repo_dir, explicit_env="development"))

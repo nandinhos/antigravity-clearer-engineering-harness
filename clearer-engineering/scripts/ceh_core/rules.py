@@ -240,23 +240,21 @@ def extract_write_redirect_targets(cmd: str) -> list[str]:
     return targets
 
 
+def has_cert_write_redirect(cmd: str, base_cwd: Path | str | None = None) -> tuple[bool, str]:
+    if any(is_ceh_target(t, base_cwd=base_cwd) for t in extract_write_redirect_targets(cmd)):
+        return True, "[CEH CERTIFICATE INTEGRITY - G9/AL1] ⛔ Redirecionamento de escrita para .ceh/ ou certificado de CI."
+    return False, ""
+
 def is_cert_tampering(cmd: str, base_cwd: Path | str | None = None) -> tuple[bool, str]:
     """Detecta tentativas de alteração ou escrita nos certificados de CI ou .ceh/ (G9/CA1)."""
-    write_targets = extract_write_redirect_targets(cmd)
-    if any(is_ceh_target(t, base_cwd=base_cwd) for t in write_targets):
-        return True, "[CEH CERTIFICATE INTEGRITY - G9/AL1] ⛔ Redirecionamento de escrita para .ceh/ ou certificado de CI."
-
-    if not mentions_ceh_or_certs(cmd):
-        return False, ""
-
-    clean_cmd = cmd.strip()
+    has_redir, redir_reason = has_cert_write_redirect(cmd, base_cwd=base_cwd)
+    if has_redir: return True, redir_reason
+    if not mentions_ceh_or_certs(cmd): return False, ""
     try:
-        tokens = shlex.split(clean_cmd)
+        tokens = shlex.split(cmd.strip())
     except ValueError:
         return True, "[CEH CERTIFICATE INTEGRITY - G9/AL1] ⛔ Erro de sintaxe em comando mencionando .ceh/ ou certificado de CI."
-
-    if not tokens:
-        return False, ""
+    if not tokens: return False, ""
 
     idx = 0
     while idx < len(tokens):
@@ -278,10 +276,8 @@ def is_cert_tampering(cmd: str, base_cwd: Path | str | None = None) -> tuple[boo
             return True, "[CEH CERTIFICATE INTEGRITY - G9/AL1] ⛔ less com opção de escrita de log (-o/--log-file) mencionando .ceh/ ou certificado de CI."
         return False, ""
 
-    if base_cmd == "git" and is_git_read_subcommand(args):
-        return False, ""
-    if base_cmd == "rtk" and args and args[0] == "git" and is_git_read_subcommand(args[1:]):
-        return False, ""
+    if base_cmd == "git" and is_git_read_subcommand(args): return False, ""
+    if base_cmd == "rtk" and args and args[0] == "git" and is_git_read_subcommand(args[1:]): return False, ""
 
     if base_cmd in ("python", "python3") and len(args) >= 2 and args[0] == "-m" and args[1] == "json.tool":
         pos_args, k = [], 2

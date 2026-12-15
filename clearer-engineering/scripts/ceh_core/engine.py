@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ceh_core.rules import CATASTROPHIC_PATTERNS, is_cert_tampering
+from ceh_core.rules import CATASTROPHIC_PATTERNS, has_cert_write_redirect
 from ceh_core.lexer import split_shell_pipeline, extract_subshell_command
 from ceh_core.normalize import normalize_path, tokenize_command
 from ceh_core.environment import (
@@ -182,8 +182,8 @@ def evaluate_command(
     unresolved_cd = False
 
     for sub in subcommands:
-        is_tampering, cert_reason = is_cert_tampering(sub, base_cwd=current_cwd)
-        if is_tampering:
+        has_redir, cert_reason = has_cert_write_redirect(sub, base_cwd=current_cwd)
+        if has_redir:
             evaluations.append(("deny", cert_reason, current_env, "CERTIFICATE_INTEGRITY"))
             continue
 
