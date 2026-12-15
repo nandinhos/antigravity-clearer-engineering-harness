@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ceh_core.rules import CATASTROPHIC_PATTERNS
+from ceh_core.rules import CATASTROPHIC_PATTERNS, has_cert_write_redirect
 from ceh_core.lexer import split_shell_pipeline, extract_subshell_command
 from ceh_core.normalize import normalize_path, tokenize_command
 from ceh_core.environment import (
@@ -182,6 +182,11 @@ def evaluate_command(
     unresolved_cd = False
 
     for sub in subcommands:
+        has_redir, cert_reason = has_cert_write_redirect(sub, base_cwd=current_cwd)
+        if has_redir:
+            evaluations.append(("deny", cert_reason, current_env, "CERTIFICATE_INTEGRITY"))
+            continue
+
         sub_inner = extract_subshell_command(sub)
         if sub_inner is not None:
             evaluations.append(evaluate_command(
@@ -248,6 +253,8 @@ def evaluate_command(
             current_env, current_env_ev = ctx_env, f"Context modification: {ctx_env} detected in pipeline"
 
     # Precedencia estrita: CATASTROPHIC > DENY > ASK > ALLOW
+    if not evaluations:
+        return "allow", "No executable subcommands", env, "GENERAL"
     for e in evaluations:
         if e[0] == "deny" and e[3] == "CATASTROPHIC": return e
     for dec in ("deny", "ask"):

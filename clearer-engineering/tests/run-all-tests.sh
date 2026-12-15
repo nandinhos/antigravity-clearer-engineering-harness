@@ -490,6 +490,10 @@ run_test "Test Runner Docker Service: Suporte a docker_service host/none e regre
 run_test "CEH Core Public API: Contrato ceh_core.api v1.0 e fail-closed (ST-02)" \
     "PYTHONPATH='$PLUGIN_DIR/scripts' python3 '$PLUGIN_DIR/tests/test_ceh_core_api.py' >/dev/null 2>&1"
 
+# 50. Onda P0 Security Hardening Suite
+run_test "Onda P0 Security Hardening: Bypasses G9, AST, find/rm, adapters e diff-audit" \
+    "python3 '$PLUGIN_DIR/tests/test_p0_security_hardening.py' >/dev/null 2>&1"
+
 
 
 if [[ "$CEH_PARALLEL_POOL" -eq 1 ]]; then
