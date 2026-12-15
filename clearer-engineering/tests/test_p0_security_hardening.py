@@ -20,7 +20,9 @@ from ceh_core.api import evaluate_command
 from ceh_core.engine import Request, evaluate
 from ceh_core.rm import is_target_safe
 from adapters.antigravity import AntigravityAdapter
+from adapters.claude_code import ClaudeCodeAdapter
 from adapters.fallback import get_fallback_response
+from adapters.muse import MuseAdapter
 
 
 class TestP0SecurityHardening(unittest.TestCase):
@@ -187,6 +189,20 @@ class TestP0SecurityHardening(unittest.TestCase):
             dec = evaluate(Request(command=cmd, cwd=self.repo_dir, explicit_env="staging"))
             self.assertEqual(dec.decision, "deny", f"ask não deveria mascarar CATASTROPHIC em '{cmd}': {dec}")
             self.assertEqual(dec.use_case, "CATASTROPHIC")
+
+    def test_14_codex_pr38_adapters_block_wrapped_git_push_when_cwd_unresolved(self) -> None:
+        wrapped_cmd = 'bash -c "git push origin main"'
+        with self.assertRaises(ValueError) as ctx_claude:
+            ClaudeCodeAdapter().parse({"tool_name": "Bash", "cwd": "/caminho/inexistente/ceh", "tool_input": {"command": wrapped_cmd}})
+        self.assertIn("CEH PRE-PUSH CI GATE", str(ctx_claude.exception))
+
+        with self.assertRaises(ValueError) as ctx_muse:
+            MuseAdapter().parse({"tool_name": "bash", "cwd": "/caminho/inexistente/ceh", "tool_input": {"command": wrapped_cmd}})
+        self.assertIn("CEH PRE-PUSH CI GATE", str(ctx_muse.exception))
+
+        with self.assertRaises(ValueError) as ctx_agy:
+            AntigravityAdapter().parse({"toolCall": {"name": "run_command", "args": {"CommandLine": wrapped_cmd, "Cwd": "/caminho/inexistente/ceh"}}})
+        self.assertIn("CEH PRE-PUSH CI GATE", str(ctx_agy.exception))
 
 
 if __name__ == "__main__":

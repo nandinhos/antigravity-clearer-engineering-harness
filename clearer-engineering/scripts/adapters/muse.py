@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from adapters.base import HostAdapter
+from adapters.base import HostAdapter, resolve_wrapped_git_push
 from ceh_core.engine import Request, Decision
 from ceh_core.git_invocation import resolve_git_invocation
 from ceh_core.lexer import split_shell_pipeline
@@ -129,7 +129,13 @@ class MuseAdapter(HostAdapter):
                     elif is_git and repo_root is not None and (repo_root / ".git").exists():
                         resolved_roots.append(repo_root.resolve())
                     else:
-                        all_segments_resolved_git = False
+                        if not is_git and re.search(r"\bgit\b[\s\S]*\bpush\b", seg):
+                            w_roots, w_all = resolve_wrapped_git_push(seg, probe_base)
+                            resolved_roots.extend(w_roots)
+                            if not w_all:
+                                all_segments_resolved_git = False
+                        else:
+                            all_segments_resolved_git = False
                 if all_segments_resolved_git and len(set(resolved_roots)) == 1:
                     target_dir = resolved_roots[0]
                     explicit_env = None
