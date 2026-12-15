@@ -453,10 +453,20 @@ class TestGitCanonicalization(unittest.TestCase):
             "Sudo GIT push origin uncertified-feature",
             "ENV GIT push origin uncertified-feature",
         ]
-        for cmd in git_variants:
-            decision, reason, _, use_case = evaluate_command(cmd, explicit_env="development")
-            self.assertEqual(decision, "deny", f"Esperado deny para '{cmd}', obteve '{decision}': {reason}")
-            self.assertEqual(use_case, "PRE_PUSH_CI")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = Path(tmpdir).resolve()
+            subprocess.run(["git", "init", "-b", "dev"], cwd=repo_dir, check=True, capture_output=True)
+            (repo_dir / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
+            (repo_dir / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+            old_cwd = os.getcwd()
+            os.chdir(repo_dir)
+            try:
+                for cmd in git_variants:
+                    decision, reason, _, use_case = evaluate_command(cmd, explicit_env="development", base_cwd=repo_dir)
+                    self.assertEqual(decision, "deny", f"Esperado deny para '{cmd}', obteve '{decision}': {reason}")
+                    self.assertEqual(use_case, "PRE_PUSH_CI")
+            finally:
+                os.chdir(old_cwd)
 
         # 2. Executáveis destrutivos do sistema com maiúsculas
         rm_cmd = "RM -rf $HOME"

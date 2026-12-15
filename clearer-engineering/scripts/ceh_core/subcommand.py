@@ -15,6 +15,7 @@ from ceh_core.rules import (
     CATASTROPHIC_PATTERNS,
     SAFE_DEV_PATTERNS,
     USE_CASE_DESTRUCTIVE_PATTERNS,
+    has_cert_write_redirect,
     is_cert_tampering,
 )
 from ceh_core.lexer import (
@@ -107,18 +108,34 @@ def evaluate_subcommand(
     sub_eval = re.sub(r"^\s*rtk(?:\s+proxy)?\s+", "", sub_raw)
     sub_norm = normalize_command_for_evaluation(sub_eval)
 
+    # 0a. Redirecionamento externo para certificado de CI ANTES do desembrulho (eval "cat x > .ceh/...")
+    has_redir, redir_reason = has_cert_write_redirect(sub_eval, base_cwd=base_cwd)
+    if has_redir: return ("deny", redir_reason, env, "CERTIFICATE_INTEGRITY")
+
     candidate: tuple[str, str, str, str] | None = None
+
+    def finalize(decision: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
+        return max_severity_fn(decision, candidate) if (candidate is not None and max_severity_fn is not None) else decision
+
+    def merge_candidate(res: tuple[str, str, str, str] | None) -> tuple[str, str, str, str] | None:
+        nonlocal candidate
+        if res is None:
+            return None
+        if res[3] == "CATASTROPHIC":
+            return res
+        candidate = max_severity_fn(candidate, res) if (candidate is not None and max_severity_fn is not None) else res
+        return None
+
     sub_tokens = tokenize_command(sub_raw, posix=True)
 
     if sub_tokens and eval_command_fn is not None:
         h_idx, string_exec = resolve_command_head(sub_tokens)
         if string_exec is not None:
-            return eval_command_fn(
-                string_exec,
-                explicit_env=explicit_env,
-                base_cwd=base_cwd,
-                depth=depth + 1
-            )
+            return eval_command_fn(string_exec, explicit_env=explicit_env, base_cwd=base_cwd, depth=depth + 1, env_floor=env)
+
+        # 0b. Classificacao completa de .ceh/ apos desembrulho de wrappers string-exec (eval / env -S)
+        is_tampering, cert_reason = is_cert_tampering(sub_eval, base_cwd=base_cwd)
+        if is_tampering: return ("deny", cert_reason, env, "CERTIFICATE_INTEGRITY")
 
         if scan_suffixes:
             ANALYZED_HEADS = {
@@ -141,6 +158,7 @@ def evaluate_subcommand(
                         base_cwd=base_cwd,
                         depth=depth,
                         scan_suffixes=False,
+                        env_floor=env,
                     )
                     if s_res[3] == "CATASTROPHIC":
                         return s_res
@@ -148,11 +166,6 @@ def evaluate_subcommand(
                         candidate = max_severity_fn(candidate, s_res) if candidate else s_res
                     else:
                         candidate = s_res
-
-    # 0. Protecao de Integridade do Certificado de CI (G9, PR-10) — executa ANTES de qualquer desembrulho
-    is_tampering, cert_reason = is_cert_tampering(sub_eval, base_cwd=base_cwd)
-    if is_tampering:
-        return ("deny", cert_reason, env, "CERTIFICATE_INTEGRITY")
 
     shell_inner = extract_shell_c_command(sub_raw)
     if shell_inner and eval_command_fn is not None:
@@ -167,34 +180,20 @@ def evaluate_subcommand(
     # 0. Avaliacao Estrita de 'rm' por tokens (G1, G4 e PR-04b)
     rm_res = evaluate_rm_command(sub_norm, env, env_evidence=env_evidence, base_cwd=base_cwd)
     if rm_res is not None:
-        return rm_res
+        return finalize(rm_res)
 
     # 0.1 Avaliacao Estrita de 'find' por tokens com desembrulho de -exec (G5, PR-06/PR-06b)
     if eval_command_fn is not None:
-        find_res = evaluate_find_command(
+        cat_find = merge_candidate(evaluate_find_command(
             sub_eval, env, env_evidence=env_evidence, base_cwd=base_cwd, eval_fn=eval_command_fn, depth=depth
-        )
-        if find_res is not None:
-            if find_res[3] == "CATASTROPHIC":
-                return find_res
-            candidate = find_res
-
-        # 0.2 Avaliacao Estrita de interpretadores por tokens com desembrulho recursivo (G5, PR-06/PR-06b)
-        interp_res = evaluate_interpreter_command(
+        ))
+        if cat_find is not None:
+            return cat_find
+        cat_interp = merge_candidate(evaluate_interpreter_command(
             sub_eval, env, env_evidence=env_evidence, base_cwd=base_cwd, eval_fn=eval_command_fn, depth=depth
-        )
-        if interp_res is not None:
-            if interp_res[3] == "CATASTROPHIC":
-                return interp_res
-            if max_severity_fn is not None:
-                candidate = max_severity_fn(candidate, interp_res) if candidate else interp_res
-            else:
-                candidate = interp_res
-
-    def finalize(decision: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
-        if candidate is not None and max_severity_fn is not None:
-            return max_severity_fn(decision, candidate)
-        return decision
+        ))
+        if cat_interp is not None:
+            return cat_interp
 
     # 1. Catastrophic Blocks: DENY has absolute priority in ANY environment
     for pattern, reason in CATASTROPHIC_PATTERNS:
@@ -260,39 +259,42 @@ def evaluate_subcommand(
         if not has_other_destructive:
             return finalize(("allow", f"Safe development operation permitted ({env_evidence}).", env, "FILESYSTEM_SAFE"))
 
+    def mk_destructive(d_desc: str, uc: str, uc_lbl: str) -> tuple[str, str, str, str]:
+        if build_destructive_fn is not None:
+            return build_destructive_fn(env, env_evidence, d_desc, uc, uc_lbl)
+        return ("deny", d_desc, env, uc)
+
     # 4. Evaluate Destructive Patterns by Use Case and Environment
+    git_history_res: tuple[str, str, str, str] | None = None
     for pattern, desc, use_case_code, use_case_label in USE_CASE_DESTRUCTIVE_PATTERNS:
-        if (
-            re.search(pattern, sub_eval, re.IGNORECASE)
-            or re.search(pattern, sub_norm, re.IGNORECASE)
-            or re.search(pattern, sub_raw, re.IGNORECASE)
-        ):
-            if is_git_push and env == "development":
+        if re.search(pattern, sub_eval, re.I) or re.search(pattern, sub_norm, re.I) or re.search(pattern, sub_raw, re.I):
+            if is_git_push:
+                if env != "development":
+                    git_history_res = mk_destructive(desc, use_case_code, use_case_label)
                 break
-            if build_destructive_fn is not None:
-                return finalize(build_destructive_fn(env, env_evidence, desc, use_case_code, use_case_label))
-            return finalize(("deny", desc, env, use_case_code))
+            return finalize(mk_destructive(desc, use_case_code, use_case_label))
 
     # AJ2: Delecao remota de branch no push ou force push graduado como GIT_HISTORY (DEV allow, HML ask, PROD deny)
-    if is_git_push and env in ("production", "staging"):
+    if is_git_push and env in ("production", "staging") and git_history_res is None:
         _, _, p_flags = parse_git_push_tokens(git_args)
         if p_flags.get("force"):
-            force_desc = "Force pushing to remote repository (git push --force)"
-            if build_destructive_fn is not None:
-                return finalize(build_destructive_fn(env, env_evidence, force_desc, "GIT_HISTORY", "Controle de Versão (Git)"))
-            return finalize(("deny", force_desc, env, "GIT_HISTORY"))
+            git_history_res = mk_destructive("Force pushing to remote repository (git push --force)", "GIT_HISTORY", "Controle de Versão (Git)")
+        else:
+            is_del, del_desc = is_remote_deletion(git_args)
+            if is_del:
+                git_history_res = mk_destructive(del_desc, "GIT_HISTORY", "Controle de Versão (Git)")
 
-        is_del, del_desc = is_remote_deletion(git_args)
-        if is_del:
-            if build_destructive_fn is not None:
-                return finalize(build_destructive_fn(env, env_evidence, del_desc, "GIT_HISTORY", "Controle de Versão (Git)"))
-            return finalize(("deny", del_desc, env, "GIT_HISTORY"))
-
-    # 5. Pre-Push CI Clearance Gate (todo git push, inclusive force push)
+    # 5. Pre-Push CI Clearance Gate (todo git push, inclusive force push; nunca rebaixar deny para ask)
     if is_git_push:
         ci_gate_result = check_pre_push_ci_gate(sub_eval, target_dir=target_repo, git_args=git_args)
         if ci_gate_result is not None:
-            ci_decision, ci_reason = ci_gate_result
-            return finalize((ci_decision, ci_reason, env, "PRE_PUSH_CI"))
+            ci_res = (ci_gate_result[0], ci_gate_result[1], env, "PRE_PUSH_CI")
+            if git_history_res is not None:
+                if max_severity_fn is not None:
+                    return finalize(max_severity_fn(git_history_res, ci_res))
+                return finalize(ci_res if ci_res[0] == "deny" else git_history_res)
+            return finalize(ci_res)
+        if git_history_res is not None:
+            return finalize(git_history_res)
 
     return finalize(("allow", f"Command complies with CEH safety policy (Env: {env.upper()}, Source: {env_evidence}).", env, "GENERAL"))

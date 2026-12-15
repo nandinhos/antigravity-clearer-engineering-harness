@@ -117,7 +117,13 @@ def parse_find_tokens(
                     dec, _, _, uc = sub_res
                     if uc == "CATASTROPHIC" or dec in ("deny", "ask"):
                         is_destructive = True
-                        worst_subcmd_decision = sub_res
+                        if worst_subcmd_decision is None:
+                            worst_subcmd_decision = sub_res
+                        else:
+                            def _rank(d: tuple[str, str, str, str]) -> int:
+                                return 4 if d[3] == "CATASTROPHIC" else {"deny": 3, "ask": 2}.get(d[0], 1)
+                            if _rank(sub_res) > _rank(worst_subcmd_decision):
+                                worst_subcmd_decision = sub_res
             continue
 
         i += 1
@@ -166,9 +172,10 @@ def evaluate_find_command(
         if is_cat:
             return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
-    # Se o subcomando executado pelo -exec tiver restrição em prod/staging
-    if sub_res is not None and sub_res[0] in ("deny", "ask"):
-        if env in ("production", "staging"):
+    # Se o subcomando executado pelo -exec for deny (ex: PRE_PUSH_CI ou CERTIFICATE_INTEGRITY em DEV)
+    # ou tiver restricao em prod/staging
+    if sub_res is not None:
+        if sub_res[0] == "deny" or (sub_res[0] == "ask" and env in ("production", "staging")):
             return sub_res
 
     desc = f"find com ação destrutiva ({action_desc})"

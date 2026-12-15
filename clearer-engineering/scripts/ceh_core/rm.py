@@ -145,15 +145,23 @@ def is_target_safe(target: str, is_force: bool, cwd: Path | str | None = None, i
     t = strip_all_quotes(target)
     norm_full = normalize_path(t, cwd=cwd_str, resolve_home=False)
 
-    # Bloqueio de escape se o alvo for um symlink apontando para fora do cwd
+    # Bloqueio de escape se o alvo ou qualquer diretório ancestral for symlink para fora do cwd
     try:
         full_p = Path(norm_full)
-        if full_p.is_symlink():
+        cwd_resolved = str(Path(cwd_str).resolve())
+        has_symlink = full_p.is_symlink() or any(p.is_symlink() for p in full_p.parents)
+        if has_symlink:
             res_full = str(full_p.resolve())
-            if not res_full.startswith(cwd_str + "/") and not (res_full == "/tmp" or res_full.startswith("/tmp/")):
+            tmp_resolved = str(Path("/tmp").resolve())
+            in_cwd = res_full == cwd_resolved or res_full.startswith(cwd_resolved + "/")
+            in_tmp = (
+                res_full == "/tmp" or res_full.startswith("/tmp/")
+                or res_full == tmp_resolved or res_full.startswith(tmp_resolved + "/")
+            )
+            if not in_cwd and not in_tmp:
                 return False
     except Exception:
-        pass
+        return False
 
     # (c) Caminhos absolutos: apenas sob /tmp/ normalizado é permitido como atalho seguro
     if os.path.isabs(t):
@@ -192,16 +200,22 @@ def evaluate_rm_command(
 ) -> tuple[str, str, str, str] | None:
     """Avalia a segurança de comandos 'rm' por tokens."""
     tokens = tokenize_command(cmd_line, posix=True)
-    if not tokens or tokens[0].lower() != "rm":
+    if not tokens or os.path.basename(tokens[0]).lower() != "rm":
         return None
 
     is_recursive, is_force, targets = parse_rm_tokens(tokens)
 
-    # 1. G4 / PR-04b / PR-04c: Bloqueio Catastrófico incondicional
+    # 1. G4 / PR-04b / PR-04c: Bloqueio Catastrófico incondicional (inclusive /bin/rm)
     for target in targets:
         is_cat, desc = is_target_catastrophic(target, base_cwd)
         if is_cat:
             return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {desc}", env, "CATASTROPHIC"
+
+    if tokens[0].lower() != "rm":
+        from ceh_core.rules import CATASTROPHIC_PATTERNS
+        for pat, reason in CATASTROPHIC_PATTERNS:
+            if re.search(pat, cmd_line, re.IGNORECASE):
+                return "deny", f"[CEH CATASTROPHIC BLOCK] {reason}", env, "CATASTROPHIC"
 
     if not targets:
         return None
@@ -232,8 +246,8 @@ def evaluate_rm_command(
     if not is_recursive and not is_force:
         return "allow", "Comando geral seguro.", env, "GENERAL"
 
-    # 2. G1 / S1: Atalho de limpeza segura
-    if all(is_target_safe(t, is_force, base_cwd, is_recursive=is_recursive) for t in targets):
+    # 2. G1 / S1: Atalho de limpeza segura (restrito a 'rm' canônico, nunca caminho qualificado)
+    if tokens[0].lower() == "rm" and all(is_target_safe(t, is_force, base_cwd, is_recursive=is_recursive) for t in targets):
         return "allow", f"Safe development operation permitted ({env_evidence}).", env, "FILESYSTEM_SAFE"
 
     # 3. Exclusão recursiva ou forçada fora do atalho seguro

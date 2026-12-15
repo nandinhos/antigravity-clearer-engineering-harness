@@ -109,16 +109,15 @@ def evaluate_php_command(
     if code is None:
         return None
 
+    best_sub: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
         for match in PHP_SHELL_PATTERNS.finditer(code):
             for g in match.groups():
                 if g is not None:
                     unescaped = g.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
                     sub_res = eval_fn(unescaped, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-                    if sub_res[3] == "CATASTROPHIC":
-                        return sub_res
-                    if sub_res[0] in ("deny", "ask"):
-                        return sub_res
+                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny": return sub_res
+                    if sub_res[0] == "ask" and best_sub is None: best_sub = sub_res
 
     for arg in extra_args:
         is_cat, cat_desc = is_target_catastrophic(arg, base_cwd)
@@ -126,7 +125,7 @@ def evaluate_php_command(
             return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
     if not PHP_DESTRUCTIVE_APIS.search(code):
-        return None
+        return best_sub
 
     for match in STRING_LITERAL_RE.finditer(code):
         raw_val = match.group(1) if match.group(1) is not None else match.group(2)
@@ -136,7 +135,7 @@ def evaluate_php_command(
             if is_cat:
                 return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
-    return _format_env_decision("PHP", "script inline destrutivo (php -r)", env, env_evidence)
+    return best_sub if best_sub is not None else _format_env_decision("PHP", "script inline destrutivo (php -r)", env, env_evidence)
 
 
 def evaluate_awk_command(
@@ -172,14 +171,15 @@ def evaluate_awk_command(
     if prog is None:
         return None
 
+    best_awk: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
         for match in AWK_SYSTEM_PATTERNS.finditer(prog):
             for g in match.groups():
                 if g is not None:
                     unescaped = g.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
                     sub_res = eval_fn(unescaped, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
-                        return sub_res
+                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny": return sub_res
+                    if sub_res[0] == "ask" and best_awk is None: best_awk = sub_res
 
         for match in AWK_PRINT_PIPE_PATTERNS.finditer(prog):
             expr = match.group(1)
@@ -188,10 +188,40 @@ def evaluate_awk_command(
                 if raw_val is not None:
                     unescaped = raw_val.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
                     sub_res = eval_fn(unescaped, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
-                        return sub_res
+                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny": return sub_res
+                    if sub_res[0] == "ask" and best_awk is None: best_awk = sub_res
 
-    return None
+    return best_awk
+
+
+def extract_literal_array_parts(arr_body: str) -> list[str]:
+    """Extrai strings literais de um trecho de array JS/TS."""
+    parts: list[str] = []
+    for sm in STRING_LITERAL_RE.finditer(arr_body):
+        v = sm.group(1) if sm.group(1) is not None else sm.group(2)
+        if v is not None:
+            parts.append(v.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\"))
+    return parts
+
+
+def _extract_deno_bun_commands(code: str) -> list[str]:
+    cmds: list[str] = []
+    patterns = (
+        re.compile(r"""\bDeno\.Command\s*\(\s*""" + _STR_PAT + r"""(?:\s*,\s*\{[^}]*?\bargs\s*:\s*\[([^\]]*)\][^}]*\})?"""),
+        re.compile(r"""(?:\bchild_process\.)?(?:execSync|exec|spawnSync|spawn)\s*\(\s*""" + _STR_PAT + r"""(?:\s*,\s*\[([^\]]*)\])?"""),
+    )
+    for pat in patterns:
+        for m in pat.finditer(code):
+            exe = m.group(1) if m.group(1) is not None else m.group(2)
+            if exe:
+                cmds.append(shlex.join([exe] + extract_literal_array_parts(m.group(3) or "")))
+    for m in re.finditer(r"""\bBun\.(?:spawn|spawnSync)\s*\(\s*\[([^\]]*)\]""", code):
+        parts = extract_literal_array_parts(m.group(1))
+        if parts:
+            cmds.append(shlex.join(parts))
+    for m in re.finditer(r"""\bBun\.\$\s*`([^`]+)`""", code):
+        cmds.append(m.group(1).strip())
+    return [c for c in cmds if c]
 
 
 def evaluate_deno_bun_command(
@@ -205,46 +235,52 @@ def evaluate_deno_bun_command(
 ) -> tuple[str, str, str, str] | None:
     code: str | None = None
     extra_args: list[str] = []
-    i = 1
-    n = len(tokens)
+    i, n = 1, len(tokens)
 
     if family == "deno":
         while i < n:
-            tok = tokens[i]
-            if tok == "eval":
+            if tokens[i] == "eval":
                 j = i + 1
-                while j < n:
-                    if tokens[j].startswith("-"):
-                        j += 1
-                        continue
-                    code = tokens[j]
-                    extra_args = tokens[j + 1:]
-                    break
+                while j < n and tokens[j].startswith("-"):
+                    j += 1
+                if j < n:
+                    code, extra_args = tokens[j], tokens[j + 1:]
                 break
             i += 1
     elif family == "bun":
         while i < n:
             tok = tokens[i]
             if tok in ("-e", "--eval") and i + 1 < n:
-                code = tokens[i + 1]
-                extra_args = tokens[i + 2:]
+                code, extra_args = tokens[i + 1], tokens[i + 2:]
                 break
             if tok.startswith(("-e=", "--eval=")):
-                code = tok.split("=", 1)[1]
-                extra_args = tokens[i + 1:]
+                code, extra_args = tok.split("=", 1)[1], tokens[i + 1:]
                 break
             if tok.startswith("-e") and len(tok) > 2:
-                code = tok[2:]
-                extra_args = tokens[i + 1:]
+                code, extra_args = tok[2:], tokens[i + 1:]
                 break
             i += 1
 
     if code is None:
         return None
 
+    extracted_cmds = _extract_deno_bun_commands(code)
+    best_sub: tuple[str, str, str, str] | None = None
+    if eval_fn is not None:
+        for cmd in extracted_cmds:
+            sub_res = eval_fn(cmd, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
+            if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny":
+                return sub_res
+            if sub_res[0] == "ask" and best_sub is None:
+                best_sub = sub_res
+
     pattern = DENO_DESTRUCTIVE_APIS if family == "deno" else BUN_DESTRUCTIVE_APIS
-    if not pattern.search(code):
-        return None
+    has_dynamic_spawn = bool(
+        (family == "deno" and re.search(r"\bDeno\.(?:Command|run)\s*\(", code) and not extracted_cmds)
+        or (family == "bun" and re.search(r"\bBun\.(?:spawn|spawnSync|\$)", code) and not extracted_cmds)
+    )
+    if not pattern.search(code) and not has_dynamic_spawn:
+        return best_sub
 
     for match in STRING_LITERAL_RE.finditer(code):
         raw_val = match.group(1) if match.group(1) is not None else match.group(2)
@@ -259,5 +295,4 @@ def evaluate_deno_bun_command(
         if is_cat:
             return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
-    desc = f"script inline destrutivo ({family})"
-    return _format_env_decision(family.upper(), desc, env, env_evidence)
+    return best_sub if best_sub is not None else _format_env_decision(family.upper(), f"script inline destrutivo ({family})", env, env_evidence)
