@@ -128,6 +128,8 @@ class AntigravityAdapter(HostAdapter):
                     if re.search(r"\bgit\s+push\b", cmd_line):
                         raise ValueError("[CEH PRE-PUSH CI GATE] ⛔ Push bloqueado: repositório de destino não resolvido a partir do hook.")
                     segments = []
+                resolved_roots: list[Path] = []
+                all_segments_resolved_git = bool(segments)
                 for seg in segments:
                     is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(seg, base_cwd=probe_base)
                     if git_err and re.search(r"\bpush\b", seg):
@@ -135,8 +137,14 @@ class AntigravityAdapter(HostAdapter):
                     if is_git and subcmd == "push":
                         if repo_root is None or not (repo_root / ".git").exists():
                             raise ValueError("[CEH PRE-PUSH CI GATE] ⛔ Push bloqueado: repositório de destino não resolvido a partir do hook.")
-                        effective_cwd = repo_root
-                        effective_env = None
+                        resolved_roots.append(repo_root.resolve())
+                    elif is_git and repo_root is not None and (repo_root / ".git").exists():
+                        resolved_roots.append(repo_root.resolve())
+                    else:
+                        all_segments_resolved_git = False
+                if all_segments_resolved_git and len(set(resolved_roots)) == 1:
+                    effective_cwd = resolved_roots[0]
+                    effective_env = None
 
             return Request(
                 command=cmd_line,

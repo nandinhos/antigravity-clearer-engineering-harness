@@ -48,8 +48,14 @@ def get_fallback_response(raw_input: str, reason: str | None = None) -> Tuple[di
                 "reason": effective_reason,
             }, 0
 
-        # 2. Muse (E1b B4, E1c): marcadores observados 'model_provider' ou 'turn_id'
-        if "model_provider" in payload or "turn_id" in payload:
+        # 2. Muse (E1b B4, E1c): 'model_provider', 'turn_id' ou tool_name exclusivo Muse
+        muse_tools = {"bash", "write_file", "edit_file", "submit_reminder_decision"}
+        tool_name = str(payload.get("tool_name") or "")
+        if (
+            "model_provider" in payload
+            or "turn_id" in payload
+            or (tool_name in muse_tools and "hook_event_name" not in payload)
+        ):
             return {
                 "decision": "block",
                 "reason": effective_reason,

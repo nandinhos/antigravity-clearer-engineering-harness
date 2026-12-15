@@ -40,6 +40,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           PUSH_SHA: ${{ github.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
           PR_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUM: ${{ github.event.pull_request.number }}
         run: |
@@ -48,20 +49,24 @@ jobs:
             TARGET_SHA="$PR_SHA"
           fi
 
-          # 1. Fast-Pass: se o commit SHA já foi aprovado em CI (push staging/main ou qualquer PR)
+          # 1. Fast-Pass: somente se o commit SHA já executou e aprovou o job core-linux (nunca docs-only)
           if [ "$EVENT_NAME" = "pull_request" ] || { [ "$EVENT_NAME" = "push" ] && { [ "$REF_NAME" = "staging" ] || [ "$REF_NAME" = "main" ]; }; }; then
-            PASSED_COUNT=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${TARGET_SHA}&status=completed&per_page=20" \
-              --jq "[.workflow_runs[] | select(.id != (${RUN_ID}|tonumber) and .conclusion == \"success\")] | length" 2>/dev/null || echo "0")
-            if [ "${PASSED_COUNT:-0}" -gt 0 ]; then
-              echo "Commit SHA ${TARGET_SHA} já aprovado em CI (${PASSED_COUNT} run(s)). Ativando FAST-PASS."
-              echo "already_verified=true" >> "$GITHUB_OUTPUT"
-              echo "docs_only=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+            CANDIDATE_RUNS=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${TARGET_SHA}&status=completed&per_page=20" \
+              --jq ".workflow_runs[] | select(.id != (${RUN_ID}|tonumber) and .conclusion == \"success\") | .id" 2>/dev/null || true)
+            for CAND_ID in $CANDIDATE_RUNS; do
+              CORE_OK=$(gh api "repos/${REPO}/actions/runs/${CAND_ID}/jobs" \
+                --jq '[.jobs[] | select((.name | startswith("Core Suite")) and .conclusion == "success")] | length' 2>/dev/null || echo "0")
+              if [ "${CORE_OK:-0}" -gt 0 ]; then
+                echo "Commit SHA ${TARGET_SHA} já aprovou Core Suite (Linux) no run ${CAND_ID}. Ativando FAST-PASS."
+                echo "already_verified=true" >> "$GITHUB_OUTPUT"
+                echo "docs_only=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
           fi
           echo "already_verified=false" >> "$GITHUB_OUTPUT"
 
-          # 2. Docs-Only Fast-Path (fail-closed: workflow_dispatch ou erro de API roda suíte completa)
+          # 2. Docs-Only Fast-Path (fail-closed: workflow_dispatch, branch nova ou erro de API roda suíte completa)
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -70,8 +75,8 @@ jobs:
           CHANGED_FILES=""
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_NUM" ]; then
             CHANGED_FILES=$(gh api "repos/${REPO}/pulls/${PR_NUM}/files" --paginate --jq '.[].filename' 2>/dev/null || true)
-          elif [ "$EVENT_NAME" = "push" ]; then
-            CHANGED_FILES=$(gh api "repos/${REPO}/commits/${TARGET_SHA}" --jq '.files[].filename' 2>/dev/null || true)
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED_FILES=$(gh api "repos/${REPO}/compare/${PUSH_BEFORE}...${TARGET_SHA}" --jq '.files[].filename' 2>/dev/null || true)
           fi
 
           if [ -z "$CHANGED_FILES" ]; then

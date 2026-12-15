@@ -262,7 +262,8 @@ def is_cert_tampering(cmd: str, base_cwd: Path | str | None = None) -> tuple[boo
     while idx < len(tokens):
         tok = tokens[idx]
         if tok in ("sudo", "env", "nohup", "time"): idx += 1; continue
-        if tok.startswith("-") and "=" in tok: idx += 1; continue
+        if tok in ("-u", "-C") and idx + 1 < len(tokens): idx += 2; continue
+        if not tok.startswith(("-", "=")) and "=" in tok: idx += 1; continue
         break
 
     if idx >= len(tokens):
@@ -283,7 +284,12 @@ def is_cert_tampering(cmd: str, base_cwd: Path | str | None = None) -> tuple[boo
         return False, ""
 
     if base_cmd in ("python", "python3") and len(args) >= 2 and args[0] == "-m" and args[1] == "json.tool":
-        if len([a for a in args[2:] if not a.startswith("-")]) <= 1:
+        pos_args, k = [], 2
+        while k < len(args):
+            if args[k] == "--indent" and k + 1 < len(args): k += 2; continue
+            if not args[k].startswith("-"): pos_args.append(args[k])
+            k += 1
+        if len(pos_args) <= 1:
             return False, ""
 
     return True, f"[CEH CERTIFICATE INTEGRITY - G9/AL1] ⛔ Tentativa de escrita/modificação de .ceh/ ou certificado de CI ({base_cmd}). Apenas leituras puras são permitidas."
