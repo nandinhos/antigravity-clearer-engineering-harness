@@ -20,6 +20,7 @@ from .interpreters_extra import (
     evaluate_php_command,
     evaluate_awk_command,
     evaluate_deno_bun_command,
+    extract_literal_array_parts,
 )
 
 DESTRUCTIVE_APIS = {
@@ -33,7 +34,7 @@ _STR_PAT = r"""(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')"""
 SHELL_INVOCATION_PATTERNS = re.compile(
     r"""(?:\b(?:os\.)?(?:system|popen)\s*\(\s*""" + _STR_PAT + r"""\s*\)"""
     r"""|\bsubprocess\.(?:run|call|check_call|check_output|Popen)\s*\(\s*(?:\[\s*""" + _STR_PAT + r"""|""" + _STR_PAT + r""")"""
-    r"""|(?:\bchild_process\.)?(?:execSync|exec|spawnSync|spawn)\s*\(\s*""" + _STR_PAT + r"""\s*\)"""
+    r"""|(?:\bchild_process\.)?(?:execSync|exec|spawnSync|spawn)\s*\(\s*""" + _STR_PAT + r"""\s*[\),]"""
     r"""|\bsystem\s*\(\s*""" + _STR_PAT + r"""\s*\)"""
     r"""|`([^`]+)`)""",
     re.VERBOSE
@@ -41,38 +42,66 @@ SHELL_INVOCATION_PATTERNS = re.compile(
 STRING_LITERAL_RE = re.compile(_STR_PAT)
 
 
-def extract_shell_commands_from_code(code: str, interp_family: str) -> list[str]:
-    cmds: list[str] = []
-    if interp_family == "python":
-        try:
-            tree = ast.parse(code)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call):
-                    func_name = ""
-                    if isinstance(node.func, ast.Attribute):
-                        mod_name = getattr(node.func.value, "id", "")
-                        func_name = f"{mod_name}.{node.func.attr}"
-                    elif isinstance(node.func, ast.Name):
-                        func_name = node.func.id
-                    if func_name in (
-                        "os.system", "os.popen", "system",
-                        "subprocess.run", "subprocess.call", "subprocess.check_call",
-                        "subprocess.check_output", "subprocess.Popen"
-                    ):
-                        if node.args:
-                            first_arg = node.args[0]
-                            if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
-                                if first_arg.value not in cmds:
-                                    cmds.append(first_arg.value)
-                            elif isinstance(first_arg, (ast.List, ast.Tuple)) and first_arg.elts:
-                                parts = [e.value for e in first_arg.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-                                if parts:
-                                    rebuilt = " ".join(parts)
-                                    if rebuilt not in cmds:
-                                        cmds.append(rebuilt)
-        except Exception:
-            pass
+def _resolve_python_call(node: ast.AST, mod_aliases: dict[str, str], func_aliases: dict[str, str]) -> str:
+    if isinstance(node, ast.Name):
+        return func_aliases.get(node.id, node.id)
+    if isinstance(node, ast.Attribute):
+        if isinstance(node.value, ast.Name):
+            mod_name = mod_aliases.get(node.value.id, node.value.id)
+            return f"{mod_name}.{node.attr}"
+        parent = _resolve_python_call(node.value, mod_aliases, func_aliases)
+        return f"{parent}.{node.attr}" if parent else node.attr
+    return ""
 
+
+def _extract_python_ast_commands(code: str) -> list[str]:
+    cmds: list[str] = []
+    py_proc_funcs = {
+        "os.system", "os.popen", "system",
+        "subprocess.run", "subprocess.call", "subprocess.check_call",
+        "subprocess.check_output", "subprocess.Popen",
+        "subprocess.getoutput", "subprocess.getstatusoutput",
+    }
+    try:
+        tree = ast.parse(code)
+    except Exception:
+        return cmds
+    mod_aliases: dict[str, str] = {}
+    func_aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                mod_aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                func_aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _resolve_python_call(node.func, mod_aliases, func_aliases) in py_proc_funcs:
+            first_arg = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+            if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                if first_arg.value not in cmds:
+                    cmds.append(first_arg.value)
+            elif isinstance(first_arg, (ast.List, ast.Tuple)) and first_arg.elts:
+                parts = [e.value for e in first_arg.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                if parts:
+                    rebuilt = shlex.join(parts)
+                    if rebuilt not in cmds:
+                        cmds.append(rebuilt)
+    return cmds
+
+
+def extract_shell_commands_from_code(code: str, interp_family: str) -> list[str]:
+    cmds: list[str] = _extract_python_ast_commands(code) if interp_family == "python" else []
+    if interp_family in ("node", "deno", "bun"):
+        spawn_arr_re = re.compile(
+            r"""\b(?:child_process\.)?(?:spawnSync|spawn|execFileSync|execFile)\s*\(\s*""" + _STR_PAT + r"""\s*,\s*\[([^\]]*)\]"""
+        )
+        for m in spawn_arr_re.finditer(code):
+            exe = m.group(1) if m.group(1) is not None else m.group(2)
+            if exe:
+                rebuilt = shlex.join([exe] + extract_literal_array_parts(m.group(3)))
+                if rebuilt and rebuilt not in cmds:
+                    cmds.append(rebuilt)
     for match in SHELL_INVOCATION_PATTERNS.finditer(code):
         for g in match.groups():
             if g is not None:
@@ -117,6 +146,9 @@ def extract_inline_code_and_args(tokens: list[str], interp_family: str) -> tuple
         code_letters, arg_letters = {"e"}, {"r", "I", "E", "x"}
 
     i, n = 1, len(tokens)
+    collected_codes: list[str] = []
+    collected_extra: list[str] = []
+    collect_all = interp_family in ("perl", "ruby")
     while i < n:
         tok = tokens[i]
         if tok == "--":
@@ -147,11 +179,24 @@ def extract_inline_code_and_args(tokens: list[str], interp_family: str) -> tuple
                     continue
                 if ch in code_letters:
                     if j + 1 < tok_len:
-                        return tok[j + 1:], tokens[i + 1:]
+                        snippet, tail = tok[j + 1:], tokens[i + 1:]
+                        if not collect_all:
+                            return snippet, tail
+                        collected_codes.append(snippet)
+                        collected_extra = tail
+                        consumed = True; break
                     else:
                         if i + 1 < n:
-                            return tokens[i + 1], tokens[i + 2:]
-                        return None, []
+                            snippet, tail = tokens[i + 1], tokens[i + 2:]
+                            if not collect_all:
+                                return snippet, tail
+                            collected_codes.append(snippet)
+                            collected_extra = tail
+                            i += 1
+                            consumed = True; break
+                        if not collect_all:
+                            return None, []
+                        break
                 if interp_family == "perl" and ch in ("l", "0"):
                     k = j + 1
                     valid_chars = "01234567" if ch == "l" else "01234567xXabcdefABCDEF"
@@ -162,6 +207,8 @@ def extract_inline_code_and_args(tokens: list[str], interp_family: str) -> tuple
             if consumed:
                 i += 1; continue
         i += 1
+    if collect_all and collected_codes:
+        return "\n".join(collected_codes), collected_extra
     return None, []
 
 
@@ -199,12 +246,14 @@ def evaluate_interpreter_command(
     if code is None:
         return None
 
+    best_sub: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
-        shell_cmds = extract_shell_commands_from_code(code, interp_family)
-        for cmd in shell_cmds:
+        for cmd in extract_shell_commands_from_code(code, interp_family):
             sub_res = eval_fn(cmd, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-            if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
+            if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny":
                 return sub_res
+            if sub_res[0] == "ask" and best_sub is None:
+                best_sub = sub_res
 
     for arg in extra_args:
         is_cat, cat_desc = is_target_catastrophic(arg, base_cwd)
@@ -213,7 +262,7 @@ def evaluate_interpreter_command(
 
     pattern = DESTRUCTIVE_APIS.get(interp_family)
     if not pattern or not pattern.search(code):
-        return None
+        return best_sub
 
     for match in STRING_LITERAL_RE.finditer(code):
         raw_val = match.group(1) if match.group(1) is not None else match.group(2)
@@ -223,31 +272,18 @@ def evaluate_interpreter_command(
             if is_cat:
                 return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
+    if best_sub is not None:
+        return best_sub
     desc = f"script inline destrutivo ({interp_family})"
     if env == "production":
-        reason = (
-            f"[CEH PRODUCTION LOCK] Comandos destrutivos são TERMINANTEMENTE PROIBIDOS em PRODUÇÃO "
-            f"(Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)): {desc}.\n"
-            f"Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\n"
-            f"Execução bloqueada para prevenir perda de dados e indisponibilidade."
-        )
+        reason = (f"[CEH PRODUCTION LOCK] Comandos destrutivos são TERMINANTEMENTE PROIBIDOS em PRODUÇÃO (Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)): {desc}.\n"
+                  f"Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\nExecução bloqueada para prevenir perda de dados e indisponibilidade.")
         return "deny", reason, env, "FILESYSTEM"
-
     if env == "staging":
-        reason = (
-            f"[CEH HOMOLOGAÇÃO / STAGING SAFETY GATE - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)]\n"
-            f"⚠️ ALERTA 1/2 [IMPACTO DE HOMOLOGAÇÃO]: O comando possui potencial destrutivo/estrutural ({desc}).\n"
-            f"   Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\n"
-            f"⚠️ ALERTA 2/2 [BACKUP & ROLLBACK MANDATÓRIOS]: É obrigatório certificar-se de que o comando de BACKUP prévio "
-            f"foi executado e que a estratégia de ROLLBACK imediato está disponível e testada antes de prosseguir.\n"
-            f"Confirma a execução com rollback assegurado?"
-        )
+        reason = (f"[CEH HOMOLOGAÇÃO / STAGING SAFETY GATE - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)]\n"
+                  f"⚠️ ALERTA 1/2 [IMPACTO DE HOMOLOGAÇÃO]: O comando possui potencial destrutivo/estrutural ({desc}).\n   Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\n"
+                  f"⚠️ ALERTA 2/2 [BACKUP & ROLLBACK MANDATÓRIOS]: É obrigatório certificar-se de que o comando de BACKUP prévio foi executado e que a estratégia de ROLLBACK imediato está disponível e testada antes de prosseguir.\nConfirma a execução com rollback assegurado?")
         return "ask", reason, env, "FILESYSTEM"
-
-    reason = (
-        f"[CEH DEV PERMITTED - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)] "
-        f"Comando destrutivo liberado para ambiente de DESENVOLVIMENTO/TESTE ({desc}). "
-        f"Ambiente: {env.upper()} (Evidência: {env_evidence}).\n"
-        f"Assegure a disponibilidade de backup e rollback para fins de correção."
-    )
+    reason = (f"[CEH DEV PERMITTED - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)] Comando destrutivo liberado para ambiente de DESENVOLVIMENTO/TESTE ({desc}). "
+              f"Ambiente: {env.upper()} (Evidência: {env_evidence}).\nAssegure a disponibilidade de backup e rollback para fins de correção.")
     return "allow", reason, env, "FILESYSTEM"

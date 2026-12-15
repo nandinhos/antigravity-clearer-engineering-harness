@@ -32,11 +32,14 @@ echo "--- 2. Diff Statistics ---"
 git diff --stat HEAD 2>/dev/null || git diff --stat
 echo ""
 
+EXIT_STATUS=0
+
 echo "--- 3. Whitespace & Conflict Markers Check ---"
-CONFLICT_MARKERS=$(git diff | grep -E '^\+?(<<<<<<<|=======|>>>>>>>)' || true)
+CONFLICT_MARKERS=$(git diff HEAD | grep -E '^\+(<<<<<<< |=======$|>>>>>>> )' || true)
 if [[ -n "$CONFLICT_MARKERS" ]]; then
     echo "🚨 WARNING: Merge conflict markers detected in diff!"
     echo "$CONFLICT_MARKERS"
+    EXIT_STATUS=1
 else
     echo "✔ No conflict markers found."
 fi
@@ -44,11 +47,12 @@ fi
 # Secret / sensitive token scanning
 echo ""
 echo "--- 4. Secret & Token Heuristics Scan ---"
-SUSPICIOUS_TOKENS=$(git diff | grep -E -i '(\b(bearer\s+[a-zA-Z0-9_\-\.]{20,}|api[_-]?key\s*[:=]\s*["\x27][a-zA-Z0-9_\-]{16,}["\x27]|ghp_[a-zA-Z0-9]{36}|AIza[0-9A-Za-z\-_]{35}|-----BEGIN\s+PRIVATE\s+KEY-----))' || true)
+SUSPICIOUS_TOKENS=$(git diff HEAD | grep -E '^\+[^+]' | grep -E -i "(bearer[[:space:]]+[a-zA-Z0-9_\.\-]{20,}|api[_-]?key[[:space:]]*[:=][[:space:]]*['\"][a-zA-Z0-9_\-]{16,}['\"]|ghp_[a-zA-Z0-9]{36}|AIza[0-9A-Za-z\-_]{35}|-----BEGIN[[:space:]]+PRIVATE[[:space:]]+KEY-----)" || true)
 
 if [[ -n "$SUSPICIOUS_TOKENS" ]]; then
     echo "🚨 ALERT: Suspicious credential / secret patterns detected in diff!"
-    echo "$SUSPICIOUS_TOKENS"
+    printf '%s\n' "$SUSPICIOUS_TOKENS" | sed -E 's/([A-Za-z0-9_\-]{6})[A-Za-z0-9_\-]{8,}([A-Za-z0-9_\-]{4})/\1********\2/g'
+    EXIT_STATUS=1
 else
     echo "✔ No raw secrets or private key tokens detected in diff."
 fi
@@ -62,3 +66,4 @@ fi
 
 echo ""
 echo "=== Diff Audit Completed ==="
+exit "$EXIT_STATUS"

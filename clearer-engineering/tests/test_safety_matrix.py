@@ -12,6 +12,7 @@ import sys
 import os
 import json
 import base64
+import tempfile
 from pathlib import Path
 
 # Add scripts directory to path
@@ -222,30 +223,37 @@ def run_tests():
     print(f"Total Test Cases: {len(TEST_CASES)}")
     print("")
 
-    for idx, tc in enumerate(TEST_CASES, 1):
-        decision, reason, env, use_case = evaluate_command(tc["cmd"], explicit_env=tc["env"])
-        errors = []
+    with tempfile.TemporaryDirectory(prefix="ceh_matrix_") as tmpdir:
+        sandbox = Path(tmpdir).resolve()
+        old_cwd = os.getcwd()
+        os.chdir(sandbox)
+        try:
+            for idx, tc in enumerate(TEST_CASES, 1):
+                decision, reason, env, use_case = evaluate_command(tc["cmd"], explicit_env=tc["env"], base_cwd=sandbox)
+                errors = []
 
-        if decision != tc["expected_decision"]:
-            errors.append(f"Expected decision '{tc['expected_decision']}', got '{decision}'")
+                if decision != tc["expected_decision"]:
+                    errors.append(f"Expected decision '{tc['expected_decision']}', got '{decision}'")
 
-        if tc.get("expected_use_case") and use_case != tc["expected_use_case"]:
-            errors.append(f"Expected use case '{tc['expected_use_case']}', got '{use_case}'")
+                if tc.get("expected_use_case") and use_case != tc["expected_use_case"]:
+                    errors.append(f"Expected use case '{tc['expected_use_case']}', got '{use_case}'")
 
-        if tc.get("must_have_alerts"):
-            for alert in tc["must_have_alerts"]:
-                if alert not in reason:
-                    errors.append(f"Missing mandatory alert text '{alert}' in reason")
+                if tc.get("must_have_alerts"):
+                    for alert in tc["must_have_alerts"]:
+                        if alert not in reason:
+                            errors.append(f"Missing mandatory alert text '{alert}' in reason")
 
-        if errors:
-            print(f"[{idx:02d}] FAIL: {tc['name']}")
-            for err in errors:
-                print(f"     -> {err}")
-            print(f"     Reason snippet: {reason[:120]}...")
-            failed += 1
-        else:
-            print(f"[{idx:02d}] PASS: {tc['name']} -> {decision.upper()} ({use_case})")
-            passed += 1
+                if errors:
+                    print(f"[{idx:02d}] FAIL: {tc['name']}")
+                    for err in errors:
+                        print(f"     -> {err}")
+                    print(f"     Reason snippet: {reason[:120]}...")
+                    failed += 1
+                else:
+                    print(f"[{idx:02d}] PASS: {tc['name']} -> {decision.upper()} ({use_case})")
+                    passed += 1
+        finally:
+            os.chdir(old_cwd)
 
     print("")
     print(f"Summary: {passed} PASSED, {failed} FAILED.")
