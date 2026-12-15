@@ -109,16 +109,15 @@ def evaluate_php_command(
     if code is None:
         return None
 
+    best_sub: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
         for match in PHP_SHELL_PATTERNS.finditer(code):
             for g in match.groups():
                 if g is not None:
                     unescaped = g.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
                     sub_res = eval_fn(unescaped, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-                    if sub_res[3] == "CATASTROPHIC":
-                        return sub_res
-                    if sub_res[0] in ("deny", "ask"):
-                        return sub_res
+                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny": return sub_res
+                    if sub_res[0] == "ask" and best_sub is None: best_sub = sub_res
 
     for arg in extra_args:
         is_cat, cat_desc = is_target_catastrophic(arg, base_cwd)
@@ -126,7 +125,7 @@ def evaluate_php_command(
             return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
     if not PHP_DESTRUCTIVE_APIS.search(code):
-        return None
+        return best_sub
 
     for match in STRING_LITERAL_RE.finditer(code):
         raw_val = match.group(1) if match.group(1) is not None else match.group(2)
@@ -136,7 +135,7 @@ def evaluate_php_command(
             if is_cat:
                 return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
-    return _format_env_decision("PHP", "script inline destrutivo (php -r)", env, env_evidence)
+    return best_sub if best_sub is not None else _format_env_decision("PHP", "script inline destrutivo (php -r)", env, env_evidence)
 
 
 def evaluate_awk_command(
@@ -172,14 +171,15 @@ def evaluate_awk_command(
     if prog is None:
         return None
 
+    best_awk: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
         for match in AWK_SYSTEM_PATTERNS.finditer(prog):
             for g in match.groups():
                 if g is not None:
                     unescaped = g.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
                     sub_res = eval_fn(unescaped, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
-                        return sub_res
+                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny": return sub_res
+                    if sub_res[0] == "ask" and best_awk is None: best_awk = sub_res
 
         for match in AWK_PRINT_PIPE_PATTERNS.finditer(prog):
             expr = match.group(1)
@@ -188,10 +188,10 @@ def evaluate_awk_command(
                 if raw_val is not None:
                     unescaped = raw_val.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
                     sub_res = eval_fn(unescaped, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
-                        return sub_res
+                    if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny": return sub_res
+                    if sub_res[0] == "ask" and best_awk is None: best_awk = sub_res
 
-    return None
+    return best_awk
 
 
 def extract_literal_array_parts(arr_body: str) -> list[str]:

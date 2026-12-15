@@ -177,6 +177,17 @@ class TestP0SecurityHardening(unittest.TestCase):
         self.assertEqual(res_redir.decision, "deny")
         self.assertEqual(res_redir.use_case, "CERTIFICATE_INTEGRITY")
 
+    def test_13_codex_pr37_node_python_php_ask_does_not_mask_catastrophic(self) -> None:
+        mixed_cmds = [
+            'node -e \'require("child_process").spawnSync("rm", ["-rf","data"]); require("fs").rmSync("/etc", {recursive:true})\'',
+            'python3 -c \'import subprocess as sp, shutil; sp.run(["rm","-rf","data"]); shutil.rmtree("/etc")\'',
+            'php -r \'system("rm -rf data"); unlink("/etc");\'',
+        ]
+        for cmd in mixed_cmds:
+            dec = evaluate(Request(command=cmd, cwd=self.repo_dir, explicit_env="staging"))
+            self.assertEqual(dec.decision, "deny", f"ask não deveria mascarar CATASTROPHIC em '{cmd}': {dec}")
+            self.assertEqual(dec.use_case, "CATASTROPHIC")
+
 
 if __name__ == "__main__":
     unittest.main()

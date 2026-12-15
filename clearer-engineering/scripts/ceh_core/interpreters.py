@@ -246,12 +246,14 @@ def evaluate_interpreter_command(
     if code is None:
         return None
 
+    best_sub: tuple[str, str, str, str] | None = None
     if eval_fn is not None:
-        shell_cmds = extract_shell_commands_from_code(code, interp_family)
-        for cmd in shell_cmds:
+        for cmd in extract_shell_commands_from_code(code, interp_family):
             sub_res = eval_fn(cmd, explicit_env=env, base_cwd=base_cwd, depth=depth + 1)
-            if sub_res[3] == "CATASTROPHIC" or sub_res[0] in ("deny", "ask"):
+            if sub_res[3] == "CATASTROPHIC" or sub_res[0] == "deny":
                 return sub_res
+            if sub_res[0] == "ask" and best_sub is None:
+                best_sub = sub_res
 
     for arg in extra_args:
         is_cat, cat_desc = is_target_catastrophic(arg, base_cwd)
@@ -260,7 +262,7 @@ def evaluate_interpreter_command(
 
     pattern = DESTRUCTIVE_APIS.get(interp_family)
     if not pattern or not pattern.search(code):
-        return None
+        return best_sub
 
     for match in STRING_LITERAL_RE.finditer(code):
         raw_val = match.group(1) if match.group(1) is not None else match.group(2)
@@ -270,31 +272,18 @@ def evaluate_interpreter_command(
             if is_cat:
                 return "deny", f"[CEH CATASTROPHIC BLOCK] Hard block: {cat_desc}", env, "CATASTROPHIC"
 
+    if best_sub is not None:
+        return best_sub
     desc = f"script inline destrutivo ({interp_family})"
     if env == "production":
-        reason = (
-            f"[CEH PRODUCTION LOCK] Comandos destrutivos são TERMINANTEMENTE PROIBIDOS em PRODUÇÃO "
-            f"(Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)): {desc}.\n"
-            f"Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\n"
-            f"Execução bloqueada para prevenir perda de dados e indisponibilidade."
-        )
+        reason = (f"[CEH PRODUCTION LOCK] Comandos destrutivos são TERMINANTEMENTE PROIBIDOS em PRODUÇÃO (Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)): {desc}.\n"
+                  f"Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\nExecução bloqueada para prevenir perda de dados e indisponibilidade.")
         return "deny", reason, env, "FILESYSTEM"
-
     if env == "staging":
-        reason = (
-            f"[CEH HOMOLOGAÇÃO / STAGING SAFETY GATE - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)]\n"
-            f"⚠️ ALERTA 1/2 [IMPACTO DE HOMOLOGAÇÃO]: O comando possui potencial destrutivo/estrutural ({desc}).\n"
-            f"   Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\n"
-            f"⚠️ ALERTA 2/2 [BACKUP & ROLLBACK MANDATÓRIOS]: É obrigatório certificar-se de que o comando de BACKUP prévio "
-            f"foi executado e que a estratégia de ROLLBACK imediato está disponível e testada antes de prosseguir.\n"
-            f"Confirma a execução com rollback assegurado?"
-        )
+        reason = (f"[CEH HOMOLOGAÇÃO / STAGING SAFETY GATE - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)]\n"
+                  f"⚠️ ALERTA 1/2 [IMPACTO DE HOMOLOGAÇÃO]: O comando possui potencial destrutivo/estrutural ({desc}).\n   Ambiente detectado: {env.upper()} (Evidência: {env_evidence}).\n"
+                  f"⚠️ ALERTA 2/2 [BACKUP & ROLLBACK MANDATÓRIOS]: É obrigatório certificar-se de que o comando de BACKUP prévio foi executado e que a estratégia de ROLLBACK imediato está disponível e testada antes de prosseguir.\nConfirma a execução com rollback assegurado?")
         return "ask", reason, env, "FILESYSTEM"
-
-    reason = (
-        f"[CEH DEV PERMITTED - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)] "
-        f"Comando destrutivo liberado para ambiente de DESENVOLVIMENTO/TESTE ({desc}). "
-        f"Ambiente: {env.upper()} (Evidência: {env_evidence}).\n"
-        f"Assegure a disponibilidade de backup e rollback para fins de correção."
-    )
+    reason = (f"[CEH DEV PERMITTED - Caso de Uso: Sistema de Arquivos (Interpretador de Comandos)] Comando destrutivo liberado para ambiente de DESENVOLVIMENTO/TESTE ({desc}). "
+              f"Ambiente: {env.upper()} (Evidência: {env_evidence}).\nAssegure a disponibilidade de backup e rollback para fins de correção.")
     return "allow", reason, env, "FILESYSTEM"
