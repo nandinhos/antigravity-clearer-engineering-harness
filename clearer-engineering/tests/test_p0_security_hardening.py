@@ -204,6 +204,15 @@ class TestP0SecurityHardening(unittest.TestCase):
             AntigravityAdapter().parse({"toolCall": {"name": "run_command", "args": {"CommandLine": wrapped_cmd, "Cwd": "/caminho/inexistente/ceh"}}})
         self.assertIn("CEH PRE-PUSH CI GATE", str(ctx_agy.exception))
 
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="ceh_no_ci_") as no_ci_tmp:
+            no_ci_repo = Path(no_ci_tmp)
+            subprocess.run(["git", "init", "-b", "dev"], cwd=no_ci_repo, check=True, capture_output=True)
+            wrapped_cd_cmd = f"bash -c 'cd {no_ci_repo} && git push origin dev'"
+            req_cd = ClaudeCodeAdapter().parse({"tool_name": "Bash", "cwd": "/caminho/inexistente/ceh", "tool_input": {"command": wrapped_cd_cmd}})
+            self.assertEqual(req_cd.cwd, no_ci_repo.resolve())
+            self.assertEqual(evaluate(req_cd).decision, "allow")
+
 
 if __name__ == "__main__":
     unittest.main()

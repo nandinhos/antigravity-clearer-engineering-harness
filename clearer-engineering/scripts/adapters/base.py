@@ -17,6 +17,7 @@ from typing import Any
 from pathlib import Path
 
 from ceh_core.engine import Request, Decision
+from ceh_core.environment import resolve_target_context
 from ceh_core.git_invocation import resolve_git_invocation
 from ceh_core.lexer import resolve_command_head, split_shell_pipeline
 from ceh_core.normalize import tokenize_command
@@ -44,8 +45,17 @@ def resolve_wrapped_git_push(seg: str, probe_base: Path, depth: int = 0) -> tupl
         raise ValueError(_UNRESOLVED_PUSH_MSG)
     roots: list[Path] = []
     all_git = True
+    cur_base = probe_base
     for subseg in subsegs:
-        is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(subseg, base_cwd=probe_base)
+        sub_toks = tokenize_command(subseg, posix=True)
+        next_base, _, is_unres, is_pers, _, _ = resolve_target_context(sub_toks, cur_base)
+        if is_pers:
+            if not is_unres and next_base.is_dir():
+                cur_base = next_base
+            else:
+                all_git = False
+            continue
+        is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(subseg, base_cwd=cur_base)
         if git_err and re.search(r"\bpush\b", subseg):
             raise ValueError(_UNRESOLVED_PUSH_MSG)
         if is_git and subcmd == "push":
@@ -55,7 +65,7 @@ def resolve_wrapped_git_push(seg: str, probe_base: Path, depth: int = 0) -> tupl
         elif is_git and repo_root is not None and (repo_root / ".git").exists():
             roots.append(repo_root.resolve())
         elif re.search(r"\bgit\b[\s\S]*\bpush\b", subseg):
-            w_roots, w_all = resolve_wrapped_git_push(subseg, probe_base, depth + 1)
+            w_roots, w_all = resolve_wrapped_git_push(subseg, cur_base, depth + 1)
             roots.extend(w_roots)
             if not w_all:
                 all_git = False
