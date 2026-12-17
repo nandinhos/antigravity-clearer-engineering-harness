@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Enxugamento das Regras `always_on` (`clearer-engineering/rules/`)**:
+  - `AGENTS.md` reduzido de `12.092` bytes para `4.478` bytes (`trigger: always_on`, prefixo estático para Prompt Caching), preservando 100% das salvaguardas (Safety Gate `DEV`/`HOMOLOGACAO`/`PRODUCAO`, Pre-Push CI Gate, protocolo CLEARER, Zero-Decision Rule, Goldfish Isolation, `OBSERVED`/`INFERRED`/`UNKNOWN`, `ceh-decide`/`diff-audit.sh`, Escada Ponytail v5, `chmod 0600`, bloqueio de `\n` literal e Ponytail UX).
+  - As 6 políticas satélites (`coding-policy.md`, `core-engineering.md`, `evidence-policy.md`, `git-safety.md`, `security-policy.md`, `testing-policy.md`) migradas de `always_on` para `trigger: model_decision` (`7.520` $\to$ `4.071` bytes somados).
+
+### Added
+- **Detecção Rasa de Projetos de Vídeo/Motion (`scripts/detect-project.sh` & `scripts/ceh-enable-video.sh`)**:
+  - `detect-project.sh` agora detecta marcadores leves de vídeo (`composition.html`, `hyperframes.config.*`, `package.json` com `"hyperframes"`/`"remotion"`, pastas `renders/`/`footage/` e busca `-maxdepth 2` ignorando `node_modules`/`.git`/`vendor`/`.venv` por `*.blend`, `*.mp4`, `*.mov`), permanecendo silencioso em projetos sem vídeo.
+  - Novo helper idempotente `scripts/ceh-enable-video.sh` para instalar localmente em `.agents/` a regra, skill e subagente de `documentary-collage-motion`, acompanhado da bateria `tests/test-video-detection.sh` (`4/4 PASS`).
+
 ## [2.3.3] - 2026-11-26
 
 ### Changed
