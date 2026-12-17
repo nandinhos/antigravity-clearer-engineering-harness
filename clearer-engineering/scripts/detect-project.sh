@@ -4,6 +4,7 @@
 # ==============================================================================
 set -euo pipefail
 
+SCRIPT_DIR_ABS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="${1:-$(pwd)}"
 cd "$TARGET_DIR"
 
@@ -423,5 +424,30 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     fi
 else
     echo "Git:               Not a git repository"
+fi
+
+# 9. Video / Motion Project Detection (Lightweight & Silent when absent)
+VIDEO_DETECTED=0
+if [[ -f "composition.html" ]] || compgen -G "hyperframes.config.*" >/dev/null 2>&1; then
+    VIDEO_DETECTED=1
+elif [[ -f "package.json" ]] && grep -qE '"(hyperframes|remotion)"' package.json 2>/dev/null; then
+    VIDEO_DETECTED=1
+elif [[ -d "renders" ]] || [[ -d "footage" ]]; then
+    VIDEO_DETECTED=1
+else
+    VIDEO_SHALLOW_HIT=$(find . -maxdepth 2 \( -name node_modules -o -name .git -o -name vendor -o -name .venv \) -prune -o \( -name "*.blend" -o -name "*.mp4" -o -name "*.mov" -o -type d \( -name "renders" -o -name "footage" \) \) -print -quit 2>/dev/null || true)
+    if [[ -n "$VIDEO_SHALLOW_HIT" ]]; then
+        VIDEO_DETECTED=1
+    fi
+fi
+
+if [[ $VIDEO_DETECTED -eq 1 ]]; then
+    echo ""
+    if [[ -f ".agents/rules/documentary-collage-motion.md" ]]; then
+        echo "[VIDEO] Local collage-motion configured"
+    else
+        echo "[VIDEO] Projeto de vídeo/motion detectado (.agents/rules/documentary-collage-motion.md ausente)."
+        echo "        Instale localmente com: bash \"$SCRIPT_DIR_ABS/ceh-enable-video.sh\" \"$TARGET_DIR\""
+    fi
 fi
 echo "========================================"
