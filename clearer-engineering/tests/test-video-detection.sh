@@ -11,6 +11,16 @@ ENABLE="$PLUGIN_DIR/scripts/ceh-enable-video.sh"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ceh-video-test-XXXXXX")"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
+PLUGIN_FIXTURE="$TMP_ROOT/plugin-fixture"
+mkdir -p \
+    "$PLUGIN_FIXTURE/rules" \
+    "$PLUGIN_FIXTURE/skills/documentary-collage-motion" \
+    "$PLUGIN_FIXTURE/agents"
+echo '# Documentary Collage Motion Rule Fixture' > "$PLUGIN_FIXTURE/rules/AGENTS.md"
+echo '# Documentary Collage Motion Skill Fixture' > "$PLUGIN_FIXTURE/skills/documentary-collage-motion/SKILL.md"
+echo '# Collage QA Reviewer Agent Fixture' > "$PLUGIN_FIXTURE/agents/collage-qa-reviewer.md"
+export CEH_VIDEO_PLUGIN_DIR="$PLUGIN_FIXTURE"
+
 PASS=0
 FAIL=0
 
@@ -49,6 +59,14 @@ if echo "$OUT_BEFORE" | grep -q "ceh-enable-video.sh"; then
     assert_ok "Projeto com vídeo sem .agents/ indica ceh-enable-video.sh"
 else
     assert_fail "Projeto com vídeo não indicou ceh-enable-video.sh"
+fi
+
+# 2b. Invocação por path relativo apontando para outro TARGET_DIR (regressão P2)
+OUT_REL="$(cd "$PLUGIN_DIR/.." && bash "clearer-engineering/scripts/detect-project.sh" "$WITH_VIDEO")"
+if echo "$OUT_REL" | grep -q "$PLUGIN_DIR/scripts/ceh-enable-video.sh"; then
+    assert_ok "Invocação por path relativo resolve SCRIPT_DIR_ABS antes de cd TARGET_DIR"
+else
+    assert_fail "Invocação por path relativo falhou ao resolver SCRIPT_DIR_ABS"
 fi
 
 # 3. Instalação idempotente via ceh-enable-video.sh (2x)

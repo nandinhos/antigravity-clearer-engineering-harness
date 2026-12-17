@@ -4,6 +4,7 @@
 # ==============================================================================
 set -euo pipefail
 
+SCRIPT_DIR_ABS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="${1:-$(pwd)}"
 cd "$TARGET_DIR"
 
@@ -445,7 +446,6 @@ if [[ $VIDEO_DETECTED -eq 1 ]]; then
     if [[ -f ".agents/rules/documentary-collage-motion.md" ]]; then
         echo "[VIDEO] Local collage-motion configured"
     else
-        SCRIPT_DIR_ABS="$(cd "$(dirname "$0")" && pwd)"
         echo "[VIDEO] Projeto de vídeo/motion detectado (.agents/rules/documentary-collage-motion.md ausente)."
         echo "        Instale localmente com: bash \"$SCRIPT_DIR_ABS/ceh-enable-video.sh\" \"$TARGET_DIR\""
     fi
