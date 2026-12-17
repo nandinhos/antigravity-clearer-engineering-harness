@@ -1,15 +1,10 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: Engenharia defensiva, vetores de ataque e permissão de artefatos sensíveis.
 ---
 
-# Security Policy & Defensive Engineering
+# Security Policy
 
-## 1. Security by Default
-- Toda entrada de usuário, upload, parâmetro de URL ou consulta de banco deve ser tratada como não confiável.
-- Em tarefas envolvendo autenticação, permissões, sessões ou criptografia, a classificação de risco é automaticamente `HIGH`.
-
-## 2. Vetores Críticos de Inspeção
-- **Injeções**: SQL Injection (use queries parametrizadas), Command Injection (evite shell strings dinâmicas), XSS (escape de saída).
-- **Controle de Acesso**: Validação de autorização no backend (não confiar apenas em proteções de UI).
-- **Proteção de Segredos**: Nunca comitar credenciais, chaves de API, senhas ou tokens privados.
-- **Permissões de Relatórios e Artefatos Sensíveis**: Relatórios contendo credenciais, varreduras de segurança, auditorias ou inventários de vulnerabilidade exigem permissão restrita explícita pós-escrita (`chmod 0600`), comprovada fisicamente via `stat`; modo ou umask de criação padrão isolado não constitui evidência.
+- **Security by Default**: trate entradas, uploads, parâmetros de URL e consultas como não confiáveis; tarefas de auth, permissões, sessões ou criptografia são `HIGH`.
+- **Vetores Críticos**: use queries parametrizadas (anti-SQLi), evite shell strings dinâmicas (anti-Command Injection), escape saídas (anti-XSS), valide autorização no backend e nunca comite segredos.
+- **Artefatos Sensíveis**: relatórios de segurança/auditoria exigem `chmod 0600` pós-escrita comprovado fisicamente via `stat`.
