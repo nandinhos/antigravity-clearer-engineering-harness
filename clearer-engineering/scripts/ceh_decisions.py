@@ -8,7 +8,7 @@ Motor de decisão probabilística calibrada de espaço fechado para o CLEARER
 Engineering Harness (escopo exclusivo Google Antigravity IDE/CLI).
 
 Implementa a integração com o endpoint oficial `POST /v1beta/decisions`
-(`gemini-decision-1`) e materializa os 7 Invariantes Epistemológicos do ADR 003
+(`gemini-decision-2`, configurável via `CEH_DECISIONS_MODEL`) e materializa os 7 Invariantes Epistemológicos do ADR 003
 (`docs/architecture/system-one-epistemology.md`):
   1. Conteúdo != Julgamento (input compartilhado isolado de `questions`)
   2. Espaço de Resposta Fechado (`noul`, `choice`, `score`)
@@ -40,9 +40,17 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-DEFAULT_MODEL = "gemini-decision-1"
+DEFAULT_MODEL = "gemini-decision-2"
 DEFAULT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions"
 DEFAULT_TIMEOUT_SEC = 4.0
+
+
+def resolve_decisions_model(model: Optional[str] = None) -> str:
+    """Resolve o modelo da Decisions API (parâmetro explícito > CEH_DECISIONS_MODEL > DEFAULT_MODEL)."""
+    if model is not None and model.strip():
+        return model.strip()
+    env_model = os.environ.get("CEH_DECISIONS_MODEL", "").strip()
+    return env_model or DEFAULT_MODEL
 
 HERE = Path(__file__).resolve()
 DEFAULT_TELEMETRY_PATH = Path.home() / ".gemini" / "antigravity" / "ceh_decisions_telemetry.jsonl"
@@ -629,17 +637,18 @@ def evaluate_decisions(
     *,
     api_key: Optional[str] = None,
     endpoint: str = DEFAULT_ENDPOINT,
-    model: str = DEFAULT_MODEL,
+    model: Optional[str] = None,
     timeout_sec: float = DEFAULT_TIMEOUT_SEC,
     transport: Optional[TransportFn] = None,
     telemetry_path: Optional[Path] = DEFAULT_TELEMETRY_PATH,
     subcommand_label: str = "generic",
 ) -> Dict[str, Any]:
     """
-    Executa 1 passe de decisão (`gemini-decision-1`) sobre `shared_input` para
+    Executa 1 passe de decisão (`gemini-decision-2` ou `CEH_DECISIONS_MODEL`) sobre `shared_input` para
     todas as `questions` independentes. Faz fallback determinístico se offline/sem chave.
     """
     t0 = time.monotonic()
+    resolved_model = resolve_decisions_model(model)
     resolved_key = api_key if api_key is not None else (
         os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or _load_dotenv_key()
     )
@@ -656,7 +665,7 @@ def evaluate_decisions(
 
     if resolved_key.strip():
         payload = {
-            "model": model,
+            "model": resolved_model,
             "input": shared_input,
             "questions": clean_questions,
         }
@@ -695,7 +704,7 @@ def evaluate_decisions(
 
     result = {
         "mode": mode,
-        "model": raw_response.get("model", model),
+        "model": raw_response.get("model") or resolved_model,
         "fallback_reason": fallback_reason,
         "latency_ms": latency_ms,
         "input_chars": len(shared_input),

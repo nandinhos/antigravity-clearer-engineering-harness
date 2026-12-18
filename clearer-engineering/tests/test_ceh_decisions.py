@@ -47,7 +47,7 @@ class TestCehDecisionsEngine(unittest.TestCase):
         def fake_transport(endpoint: str, payload: Dict[str, Any], api_key: str, timeout: float) -> Dict[str, Any]:
             captured_payload.update(payload)
             return {
-                "model": "gemini-decision-1",
+                "model": "gemini-decision-2",
                 "answers": {
                     "modifies_security_or_auth": {"noul": 0.96, "confidence": 0.98},
                     "introduces_destructive_command": {"noul": 0.02, "confidence": 0.97},
@@ -75,8 +75,41 @@ class TestCehDecisionsEngine(unittest.TestCase):
         self.assertEqual(res["computed_risk_dial"], "HIGH")
         self.assertIn("modifies_security_or_auth", res["triggered_critical_checks"])
         self.assertTrue(res["requires_freeze_test_audit"])
-        self.assertEqual(captured_payload["model"], "gemini-decision-1")
+        self.assertEqual(captured_payload["model"], "gemini-decision-2")
         self.assertIsInstance(captured_payload["questions"]["blast_radius_severity"]["criteria"], list)
+
+    def test_resolve_decisions_model_respects_env_override(self) -> None:
+        """
+        DADO CEH_DECISIONS_MODEL definido no ambiente
+        QUANDO evaluate_decisions é chamado sem argumento model explícito
+        ENTÃO o payload usa o modelo configurado em CEH_DECISIONS_MODEL.
+        """
+        captured: Dict[str, Any] = {}
+
+        def fake_transport(endpoint: str, payload: Dict[str, Any], api_key: str, timeout: float) -> Dict[str, Any]:
+            captured.update(payload)
+            return {
+                "model": payload["model"],
+                "answers": {"q1": {"noul": 0.9, "confidence": 0.95}},
+            }
+
+        prev = os.environ.get("CEH_DECISIONS_MODEL")
+        os.environ["CEH_DECISIONS_MODEL"] = "gemini-decision-1"
+        try:
+            cd.evaluate_decisions(
+                "sample diff",
+                {"q1": {"type": "noul", "instructions": "Test"}},
+                api_key="AIzaSyFakeKeyForUnitTestOnly1234567890",
+                transport=fake_transport,
+                telemetry_path=self.telemetry_file,
+            )
+        finally:
+            if prev is None:
+                os.environ.pop("CEH_DECISIONS_MODEL", None)
+            else:
+                os.environ["CEH_DECISIONS_MODEL"] = prev
+
+        self.assertEqual(captured["model"], "gemini-decision-1")
 
     def test_unhappy_path_low_confidence_escalation_invariant_7(self) -> None:
         """
@@ -86,7 +119,7 @@ class TestCehDecisionsEngine(unittest.TestCase):
         """
         def uncertain_transport(endpoint: str, payload: Dict[str, Any], api_key: str, timeout: float) -> Dict[str, Any]:
             return {
-                "model": "gemini-decision-1",
+                "model": "gemini-decision-2",
                 "answers": {
                     "modifies_security_or_auth": {"noul": 0.25, "confidence": 0.58},
                     "introduces_destructive_command": {"noul": 0.05, "confidence": 0.92},
