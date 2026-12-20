@@ -148,15 +148,15 @@ def is_target_safe(target: str, is_force: bool, cwd: Path | str | None = None, i
     # Bloqueio de escape se o alvo ou qualquer diretório ancestral for symlink para fora do cwd
     try:
         full_p = Path(norm_full)
-        cwd_resolved = str(Path(cwd_str).resolve())
+        cwd_resolved_p = Path(cwd_str).resolve()
         has_symlink = full_p.is_symlink() or any(p.is_symlink() for p in full_p.parents)
         if has_symlink:
-            res_full = str(full_p.resolve())
-            tmp_resolved = str(Path("/tmp").resolve())
-            in_cwd = res_full == cwd_resolved or res_full.startswith(cwd_resolved + "/")
+            res_full_p = full_p.resolve()
+            tmp_resolved_p = Path("/tmp").resolve()
+            in_cwd = res_full_p != cwd_resolved_p and res_full_p.is_relative_to(cwd_resolved_p)
             in_tmp = (
-                res_full == "/tmp" or res_full.startswith("/tmp/")
-                or res_full == tmp_resolved or res_full.startswith(tmp_resolved + "/")
+                (res_full_p != Path("/tmp") and res_full_p.is_relative_to(Path("/tmp")))
+                or (res_full_p != tmp_resolved_p and res_full_p.is_relative_to(tmp_resolved_p))
             )
             if not in_cwd and not in_tmp:
                 return False
