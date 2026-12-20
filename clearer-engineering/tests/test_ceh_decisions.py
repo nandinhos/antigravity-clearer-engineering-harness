@@ -103,6 +103,12 @@ class TestCehDecisionsEngine(unittest.TestCase):
                 transport=fake_transport,
                 telemetry_path=self.telemetry_file,
             )
+            offline_res = cd.evaluate_decisions(
+                "sample diff",
+                {"q1": {"type": "noul", "instructions": "Test"}},
+                api_key="",
+                telemetry_path=self.telemetry_file,
+            )
         finally:
             if prev is None:
                 os.environ.pop("CEH_DECISIONS_MODEL", None)
@@ -110,6 +116,7 @@ class TestCehDecisionsEngine(unittest.TestCase):
                 os.environ["CEH_DECISIONS_MODEL"] = prev
 
         self.assertEqual(captured["model"], "gemini-decision-1")
+        self.assertEqual(offline_res["model"], "gemini-decision-1-offline-fallback")
 
     def test_unhappy_path_low_confidence_escalation_invariant_7(self) -> None:
         """

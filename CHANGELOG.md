@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Detecção Rasa de Projetos de Vídeo/Motion (`scripts/detect-project.sh` & `scripts/ceh-enable-video.sh`)**:
   - `detect-project.sh` agora detecta marcadores leves de vídeo (`composition.html`, `hyperframes.config.*`, `package.json` com `"hyperframes"`/`"remotion"`, pastas `renders/`/`footage/` e busca `-maxdepth 2` ignorando `node_modules`/`.git`/`vendor`/`.venv` por `*.blend`, `*.mp4`, `*.mov`), permanecendo silencioso em projetos sem vídeo.
-  - Novo helper idempotente `scripts/ceh-enable-video.sh` para instalar localmente em `.agents/` a regra, skill e subagente de `documentary-collage-motion`, acompanhado da bateria `tests/test-video-detection.sh` (`4/4 PASS`).
+  - Novo helper idempotente `scripts/ceh-enable-video.sh` para instalar localmente em `.agents/` a regra, skill e subagente de `documentary-collage-motion`, acompanhado da bateria `tests/test-video-detection.sh` (`5/5 PASS`).
+
+### Changed (System One)
+- **Motor System One (`scripts/ceh_decisions.py` — PR #43/#45):** modelo padrão atualizado de `gemini-decision-1` para `gemini-decision-2`, com override via variável de ambiente `CEH_DECISIONS_MODEL` (inclusive propagado no fallback offline).
 
 ## [2.3.3] - 2026-11-26
 

@@ -330,6 +330,7 @@ def _default_http_transport(
 def _deterministic_fallback_evaluator(
     shared_input: str,
     questions: Dict[str, Dict[str, Any]],
+    model_name: str = DEFAULT_MODEL,
 ) -> Dict[str, Any]:
     """
     Avaliador determinístico calibrado (Fallback Offline quando GEMINI_API_KEY
@@ -364,7 +365,7 @@ def _deterministic_fallback_evaluator(
                 "confidence": round(conf_val, 4),
             }
 
-    return {"model": f"{DEFAULT_MODEL}-offline-fallback", "answers": answers}
+    return {"model": f"{model_name}-offline-fallback", "answers": answers}
 
 
 def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, float]:
@@ -675,7 +676,7 @@ def evaluate_decisions(
                 mode = "LIVE_API"
             else:
                 fallback_reason = "INVALID_API_RESPONSE_SCHEMA"
-                raw_response = _deterministic_fallback_evaluator(shared_input, questions)
+                raw_response = _deterministic_fallback_evaluator(shared_input, questions, model_name=resolved_model)
         except urllib.error.HTTPError as http_exc:
             err_body = ""
             try:
@@ -684,13 +685,13 @@ def evaluate_decisions(
                 pass
             clean_err = mask_secrets(re.sub(r"\s+", " ", err_body).strip())
             fallback_reason = f"API_HTTP_{http_exc.code}:{clean_err}"
-            raw_response = _deterministic_fallback_evaluator(shared_input, questions)
+            raw_response = _deterministic_fallback_evaluator(shared_input, questions, model_name=resolved_model)
         except Exception as exc:
             fallback_reason = f"API_ERROR:{exc.__class__.__name__}"
-            raw_response = _deterministic_fallback_evaluator(shared_input, questions)
+            raw_response = _deterministic_fallback_evaluator(shared_input, questions, model_name=resolved_model)
     else:
         fallback_reason = "NO_API_KEY"
-        raw_response = _deterministic_fallback_evaluator(shared_input, questions)
+        raw_response = _deterministic_fallback_evaluator(shared_input, questions, model_name=resolved_model)
 
     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
     answers = raw_response.get("answers", {})

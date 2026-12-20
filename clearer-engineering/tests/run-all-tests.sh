@@ -494,6 +494,10 @@ run_test "CEH Core Public API: Contrato ceh_core.api v1.0 e fail-closed (ST-02)"
 run_test "Onda P0 Security Hardening: Bypasses G9, AST, find/rm, adapters e diff-audit" \
     "python3 '$PLUGIN_DIR/tests/test_p0_security_hardening.py' >/dev/null 2>&1"
 
+# 51. Detecção de Projetos de Vídeo/Motion
+run_test "Video Project Detection: Marcadores leves e instalação idempotente em .agents/" \
+    "bash '$PLUGIN_DIR/tests/test-video-detection.sh' >/dev/null 2>&1"
+
 
 
 if [[ "$CEH_PARALLEL_POOL" -eq 1 ]]; then

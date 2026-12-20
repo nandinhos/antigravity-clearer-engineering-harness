@@ -309,6 +309,9 @@ ONDA4_DECLARED_NEW_PATHS = {
     ".gemini/config/plugins/clearer-engineering/tests/test_ceh_decisions.py",
     # Runtime Adapter docker_service host/none
     ".gemini/config/plugins/clearer-engineering/tests/test_runner_docker_service.py",
+    # Detecção de Projetos de Vídeo/Motion (PR #40/#42)
+    ".gemini/config/plugins/clearer-engineering/scripts/ceh-enable-video.sh",
+    ".gemini/config/plugins/clearer-engineering/tests/test-video-detection.sh",
 }
 
 ONDA4_DECLARED_REMOVED_PATHS = {

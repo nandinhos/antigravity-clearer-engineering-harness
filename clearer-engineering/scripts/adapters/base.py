@@ -79,6 +79,43 @@ def resolve_wrapped_git_push(seg: str, probe_base: Path, depth: int = 0) -> tupl
     return roots, all_git
 
 
+def resolve_push_target_for_unresolved_cwd(
+    cmd_line: str,
+    target_dir: Path | None,
+    explicit_env: str | None,
+) -> tuple[Path | None, str | None]:
+    """Resolve repositório alvo único para comandos git push quando o hook não informa cwd confiável."""
+    probe_base = target_dir if target_dir is not None else Path("/__ceh_unresolved_cwd__")
+    segments, split_err = split_shell_pipeline(cmd_line)
+    if split_err or segments is None:
+        if re.search(r"\bgit\s+push\b", cmd_line):
+            raise ValueError(_UNRESOLVED_PUSH_MSG)
+        segments = []
+    resolved_roots: list[Path] = []
+    all_segments_resolved_git = bool(segments)
+    for seg in segments:
+        is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(seg, base_cwd=probe_base)
+        if git_err and re.search(r"\bpush\b", seg):
+            raise ValueError(_UNRESOLVED_PUSH_MSG)
+        if is_git and subcmd == "push":
+            if repo_root is None or not (repo_root / ".git").exists():
+                raise ValueError(_UNRESOLVED_PUSH_MSG)
+            resolved_roots.append(repo_root.resolve())
+        elif is_git and repo_root is not None and (repo_root / ".git").exists():
+            resolved_roots.append(repo_root.resolve())
+        else:
+            if not is_git and re.search(r"\bgit\b[\s\S]*\bpush\b", seg):
+                w_roots, w_all = resolve_wrapped_git_push(seg, probe_base)
+                resolved_roots.extend(w_roots)
+                if not w_all:
+                    all_segments_resolved_git = False
+            else:
+                all_segments_resolved_git = False
+    if all_segments_resolved_git and len(set(resolved_roots)) == 1:
+        return resolved_roots[0], None
+    return target_dir, explicit_env
+
+
 class HostAdapter(ABC):
     """Contrato abstrato de adaptador de host sob o protocolo CLEARER."""
 
