@@ -58,10 +58,13 @@ else
 fi
 
 echo ""
-echo "--- 5. System One Atomic Diff Decisions (gemini-decision-2) ---"
+DECISIONS_MODEL_LABEL="${CEH_DECISIONS_MODEL:-gemini-decision-2}"
+echo "--- 5. System One Atomic Diff Decisions ($DECISIONS_MODEL_LABEL) ---"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SCRIPT_DIR/ceh_decisions.py" ]] && command -v python3 >/dev/null 2>&1; then
-    python3 "$SCRIPT_DIR/ceh_decisions.py" diff-audit --human 2>/dev/null || true
+    if ! python3 "$SCRIPT_DIR/ceh_decisions.py" diff-audit --human; then
+        echo "⚠ WARN: ceh_decisions.py diff-audit retornou erro (verifique ambiente/modelo)." >&2
+    fi
 fi
 
 echo ""
