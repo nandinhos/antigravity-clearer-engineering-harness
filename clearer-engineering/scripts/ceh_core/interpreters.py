@@ -92,6 +92,13 @@ def _extract_python_ast_commands(code: str) -> list[str]:
 
 def extract_shell_commands_from_code(code: str, interp_family: str) -> list[str]:
     cmds: list[str] = _extract_python_ast_commands(code) if interp_family == "python" else []
+    ast_parsed_ok = False
+    if interp_family == "python":
+        try:
+            ast.parse(code)
+            ast_parsed_ok = True
+        except SyntaxError:
+            ast_parsed_ok = False
     if interp_family in ("node", "deno", "bun"):
         spawn_arr_re = re.compile(
             r"""\b(?:child_process\.)?(?:spawnSync|spawn|execFileSync|execFile)\s*\(\s*""" + _STR_PAT + r"""\s*,\s*\[([^\]]*)\]"""
@@ -102,12 +109,13 @@ def extract_shell_commands_from_code(code: str, interp_family: str) -> list[str]
                 rebuilt = shlex.join([exe] + extract_literal_array_parts(m.group(3)))
                 if rebuilt and rebuilt not in cmds:
                     cmds.append(rebuilt)
-    for match in SHELL_INVOCATION_PATTERNS.finditer(code):
-        for g in match.groups():
-            if g is not None:
-                unescaped = g.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
-                if unescaped not in cmds:
-                    cmds.append(unescaped)
+    if not (interp_family == "python" and ast_parsed_ok):
+        for match in SHELL_INVOCATION_PATTERNS.finditer(code):
+            for g in match.groups():
+                if g is not None:
+                    unescaped = g.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
+                    if unescaped not in cmds:
+                        cmds.append(unescaped)
     return cmds
 
 

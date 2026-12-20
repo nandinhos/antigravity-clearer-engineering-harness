@@ -15,10 +15,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from adapters.base import HostAdapter, resolve_wrapped_git_push
+from adapters.base import HostAdapter, resolve_push_target_for_unresolved_cwd
 from ceh_core.engine import Request, Decision
-from ceh_core.git_invocation import resolve_git_invocation
-from ceh_core.lexer import split_shell_pipeline
 
 
 class ClaudeCodeAdapter(HostAdapter):
@@ -90,35 +88,9 @@ class ClaudeCodeAdapter(HostAdapter):
                 raise ValueError(f"Comando vazio ou ausente para ferramenta de terminal '{tool_name}'.")
 
             if force_deny_push:
-                probe_base = target_dir if target_dir is not None else Path("/__ceh_unresolved_cwd__")
-                segments, split_err = split_shell_pipeline(cmd_line)
-                if split_err or segments is None:
-                    if re.search(r"\bgit\s+push\b", cmd_line):
-                        raise ValueError("[CEH PRE-PUSH CI GATE] ⛔ Push bloqueado: repositório de destino não resolvido a partir do hook.")
-                    segments = []
-                resolved_roots: list[Path] = []
-                all_segments_resolved_git = bool(segments)
-                for seg in segments:
-                    is_git, subcmd, _, repo_root, _, git_err = resolve_git_invocation(seg, base_cwd=probe_base)
-                    if git_err and re.search(r"\bpush\b", seg):
-                        raise ValueError("[CEH PRE-PUSH CI GATE] ⛔ Push bloqueado: repositório de destino não resolvido a partir do hook.")
-                    if is_git and subcmd == "push":
-                        if repo_root is None or not (repo_root / ".git").exists():
-                            raise ValueError("[CEH PRE-PUSH CI GATE] ⛔ Push bloqueado: repositório de destino não resolvido a partir do hook.")
-                        resolved_roots.append(repo_root.resolve())
-                    elif is_git and repo_root is not None and (repo_root / ".git").exists():
-                        resolved_roots.append(repo_root.resolve())
-                    else:
-                        if not is_git and re.search(r"\bgit\b[\s\S]*\bpush\b", seg):
-                            w_roots, w_all = resolve_wrapped_git_push(seg, probe_base)
-                            resolved_roots.extend(w_roots)
-                            if not w_all:
-                                all_segments_resolved_git = False
-                        else:
-                            all_segments_resolved_git = False
-                if all_segments_resolved_git and len(set(resolved_roots)) == 1:
-                    target_dir = resolved_roots[0]
-                    explicit_env = None
+                target_dir, explicit_env = resolve_push_target_for_unresolved_cwd(
+                    cmd_line, target_dir, explicit_env
+                )
 
             return Request(
                 command=cmd_line,
