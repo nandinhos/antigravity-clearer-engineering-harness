@@ -4,7 +4,8 @@ description: >-
   Systematic Debugging v2.0 com 5 gates bloqueantes (RFC 2119), Matriz de Hipóteses falsificáveis,
   isolamento determinístico (Red -> Minimal Patch -> Green), Prevenção em 3 Níveis e integração nativa
   com learned-lesson para retenção permanente de conhecimento.
-version: 2.0.0
+metadata:
+  version: "2.0.0"
 ---
 
 # CLEARER Systematic Debugging Engine v2.0

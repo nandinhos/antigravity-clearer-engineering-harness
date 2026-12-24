@@ -6,13 +6,9 @@ description: >
   (MCP/JSON payload) e com operação local para Antigravity, Claude Code, DSH e Hermes.
   Use sempre que resolver um bug complexo, descobrir um comportamento inesperado de ferramenta/stack,
   superar uma falha de ambiente ou consolidar uma regra que deva prevenir erros futuros.
-version: 2.0.0
-compatibility:
-  - dev-memory (Hub MCP / API)
-  - Antigravity CLI (agy)
-  - DeepSeek Harness (DSH)
-  - Claude Code
-  - Hermes Agent
+compatibility: "dev-memory (Hub MCP/API), Antigravity CLI (agy), DeepSeek Harness (DSH), Claude Code, Hermes Agent"
+metadata:
+  version: "2.0.0"
 ---
 
 # Learned Lesson Engine v2.0
