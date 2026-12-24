@@ -1,5 +1,8 @@
 ---
 name: ceh-implementer
+subagent: true
+mainAgent: false
+model: flash
 description: >-
   Precision code implementer for CLEARER Engineering Harness. Executes changes strictly according
   to the Implementation Plan, respecting project style, existing conventions, and bounded scope.

@@ -1,5 +1,9 @@
 ---
 name: ceh-reviewer
+subagent: true
+mainAgent: false
+model: pro
+commandExecutionPolicy: sandbox
 description: >-
   Adversarial diff reviewer for CLEARER Engineering Harness. Analyzes diffs to actively find bugs,
   regressions, security holes, and concurrency issues, classifying findings with actionable fixes.

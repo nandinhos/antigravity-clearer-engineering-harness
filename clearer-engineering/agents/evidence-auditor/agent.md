@@ -1,5 +1,9 @@
 ---
 name: ceh-evidence-auditor
+subagent: true
+mainAgent: false
+model: pro
+commandExecutionPolicy: sandbox
 description: >-
   Final authority evidence auditor for CLEARER Engineering Harness. Cross-checks all claims
   against verifiable outputs, rejecting unsupported claims and producing the final evidence contract.

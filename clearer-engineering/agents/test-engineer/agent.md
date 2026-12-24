@@ -1,5 +1,9 @@
 ---
 name: ceh-test-engineer
+subagent: true
+mainAgent: false
+model: flash
+commandExecutionPolicy: sandbox
 description: >-
   Quality and test engineer for CLEARER Engineering Harness. Applies the Ponytail Verification
   Methodology, enforcing risk-driven prioritization, minimum sufficient verification layer,

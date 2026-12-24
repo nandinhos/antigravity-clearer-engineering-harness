@@ -163,6 +163,31 @@ class TestFrontmatterSchema(unittest.TestCase):
                 self.assertIsInstance(desc, str, f"{agent_file}: Campo 'description' deve ser string.")
                 self.assertTrue(bool(desc and desc.strip()), f"{agent_file}: Campo 'description' não pode ser vazio.")
 
+                # Conformidade PROP-007 (Onda 6): papel explícito, model oficial e sandbox para run_command
+                self.assertIs(
+                    data.get("subagent"),
+                    True,
+                    f"{agent_file}: Campo 'subagent' deve ser true.",
+                )
+                self.assertIs(
+                    data.get("mainAgent"),
+                    False,
+                    f"{agent_file}: Campo 'mainAgent' deve ser false.",
+                )
+                model = data.get("model")
+                self.assertIn(
+                    model,
+                    {"inherit", "flash", "pro"},
+                    f"{agent_file}: Campo 'model' ('{model}') deve pertencer ao enum oficial {{inherit, flash, pro}}.",
+                )
+                tools = data.get("tools") or []
+                if "run_command" in tools:
+                    self.assertEqual(
+                        data.get("commandExecutionPolicy"),
+                        "sandbox",
+                        f"{agent_file}: Agentes com 'run_command' devem declarar commandExecutionPolicy: sandbox.",
+                    )
+
     def test_skills_frontmatter(self) -> None:
         skills_dir = PLUGIN_DIR / "skills"
         skill_files = sorted(skills_dir.glob("*/SKILL.md"))
