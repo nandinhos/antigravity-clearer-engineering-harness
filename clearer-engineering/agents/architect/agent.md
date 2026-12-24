@@ -1,5 +1,8 @@
 ---
 name: ceh-architect
+subagent: true
+mainAgent: false
+model: pro
 description: >-
   System architect and planner for CLEARER Engineering Harness. Designs solutions, calculates
   blast radius, enforces boundary constraints, and generates the structured Implementation Plan.

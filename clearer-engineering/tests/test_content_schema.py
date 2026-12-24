@@ -36,11 +36,11 @@ def _simple_yaml_parse(raw: str) -> dict[str, Any]:
     lines = raw.splitlines()
     current_key: str | None = None
     multiline_buf: list[str] = []
-    is_list = False
+    mode: str | None = None  # None | "multiline" | "list" | "dict" | "pending"
 
-    def commit_multiline():
-        nonlocal current_key, multiline_buf
-        if current_key and multiline_buf:
+    def commit_multiline() -> None:
+        nonlocal current_key, multiline_buf, mode
+        if current_key and mode == "multiline" and multiline_buf:
             res[current_key] = " ".join(line.strip() for line in multiline_buf if line.strip())
             multiline_buf = []
 
@@ -49,11 +49,32 @@ def _simple_yaml_parse(raw: str) -> dict[str, Any]:
         if not stripped or stripped.startswith("#"):
             continue
 
-        # Item de lista: "- item"
-        if stripped.startswith("- ") and current_key and is_list:
+        is_indented = line[0] in (" ", "\t")
+
+        # Item de lista indentado ou após chave vazia: "- item"
+        if stripped.startswith("- ") and current_key and mode in ("pending", "list"):
+            if mode == "pending":
+                res[current_key] = []
+                mode = "list"
             item = stripped[2:].strip().strip("\"'")
             res[current_key].append(item)
             continue
+
+        # Par chave-valor aninhado (mapeamento de 2º nível): "  subchave: valor"
+        if is_indented and current_key and mode in ("pending", "dict"):
+            nested_match = re.match(r"^\s+([A-Za-z0-9_.-]+):\s*(.*)$", line)
+            if nested_match:
+                if mode == "pending":
+                    res[current_key] = {}
+                    mode = "dict"
+                sub_key, sub_val = nested_match.group(1), nested_match.group(2).strip()
+                if sub_val.lower() == "true":
+                    res[current_key][sub_key] = True
+                elif sub_val.lower() == "false":
+                    res[current_key][sub_key] = False
+                else:
+                    res[current_key][sub_key] = sub_val.strip("\"'")
+                continue
 
         # Chave de primeiro nível: "chave: valor"
         match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
@@ -62,17 +83,23 @@ def _simple_yaml_parse(raw: str) -> dict[str, Any]:
             key, val = match.group(1), match.group(2).strip()
             current_key = key
             if val in (">-", ">", "|", "|-"):
-                is_list = False
+                mode = "multiline"
                 multiline_buf = []
             elif val == "":
-                # Lista subsequente
-                is_list = True
+                # Lista ou dicionário aninhado subsequente
+                mode = "pending"
                 res[key] = []
+            elif val.lower() == "true":
+                mode = None
+                res[key] = True
+            elif val.lower() == "false":
+                mode = None
+                res[key] = False
             else:
-                is_list = False
+                mode = None
                 res[key] = val.strip("\"'")
         else:
-            if current_key and not is_list:
+            if current_key and mode == "multiline":
                 multiline_buf.append(stripped)
 
     commit_multiline()
@@ -136,6 +163,31 @@ class TestFrontmatterSchema(unittest.TestCase):
                 self.assertIsInstance(desc, str, f"{agent_file}: Campo 'description' deve ser string.")
                 self.assertTrue(bool(desc and desc.strip()), f"{agent_file}: Campo 'description' não pode ser vazio.")
 
+                # Conformidade PROP-007 (Onda 6): papel explícito, model oficial e sandbox para run_command
+                self.assertIs(
+                    data.get("subagent"),
+                    True,
+                    f"{agent_file}: Campo 'subagent' deve ser true.",
+                )
+                self.assertIs(
+                    data.get("mainAgent"),
+                    False,
+                    f"{agent_file}: Campo 'mainAgent' deve ser false.",
+                )
+                model = data.get("model")
+                self.assertIn(
+                    model,
+                    {"inherit", "flash", "pro"},
+                    f"{agent_file}: Campo 'model' ('{model}') deve pertencer ao enum oficial {{inherit, flash, pro}}.",
+                )
+                tools = data.get("tools") or []
+                if "run_command" in tools:
+                    self.assertEqual(
+                        data.get("commandExecutionPolicy"),
+                        "sandbox",
+                        f"{agent_file}: Agentes com 'run_command' devem declarar commandExecutionPolicy: sandbox.",
+                    )
+
     def test_skills_frontmatter(self) -> None:
         skills_dir = PLUGIN_DIR / "skills"
         skill_files = sorted(skills_dir.glob("*/SKILL.md"))
@@ -158,6 +210,25 @@ class TestFrontmatterSchema(unittest.TestCase):
 
                 self.assertIsInstance(desc, str, f"{skill_file}: Campo 'description' deve ser string.")
                 self.assertTrue(bool(desc and desc.strip()), f"{skill_file}: Campo 'description' não pode ser vazio.")
+
+                # Conformidade agentskills.io: proibir 'version' top-level (usar metadata.version)
+                self.assertNotIn(
+                    "version",
+                    data,
+                    f"{skill_file}: Campo 'version' não deve estar no top-level (use metadata.version).",
+                )
+                if "compatibility" in data:
+                    compat = data["compatibility"]
+                    self.assertIsInstance(
+                        compat,
+                        str,
+                        f"{skill_file}: Campo 'compatibility' deve ser string (spec agentskills.io).",
+                    )
+                    self.assertLessEqual(
+                        len(compat),
+                        500,
+                        f"{skill_file}: Campo 'compatibility' deve ter <= 500 caracteres (atual: {len(compat)}).",
+                    )
 
     def test_profile_frontmatter(self) -> None:
         profile_file = PLUGIN_DIR / "profiles" / "clearer-harness.agent.md"

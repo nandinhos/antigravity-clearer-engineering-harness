@@ -7,18 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- **Enxugamento das Regras `always_on` (`clearer-engineering/rules/`)**:
-  - `AGENTS.md` reduzido de `12.092` bytes para `4.478` bytes (`trigger: always_on`, prefixo estático para Prompt Caching), preservando 100% das salvaguardas (Safety Gate `DEV`/`HOMOLOGACAO`/`PRODUCAO`, Pre-Push CI Gate, protocolo CLEARER, Zero-Decision Rule, Goldfish Isolation, `OBSERVED`/`INFERRED`/`UNKNOWN`, `ceh-decide`/`diff-audit.sh`, Escada Ponytail v5, `chmod 0600`, bloqueio de `\n` literal e Ponytail UX).
-  - As 6 políticas satélites (`coding-policy.md`, `core-engineering.md`, `evidence-policy.md`, `git-safety.md`, `security-policy.md`, `testing-policy.md`) migradas de `always_on` para `trigger: model_decision` (`7.520` $\to$ `4.071` bytes somados).
+## [2.4.0] - 2026-12-24
 
 ### Added
+- **Roteamento explícito e sandbox nos 6 subagentes CEH (`agents/*/agent.md` — `PROP-007` `PARTIAL_COMPOSE`)**:
+  - Definido `subagent: true`, `mainAgent: false` e `model` oficial (`flash` para `investigator`, `implementer` e `test-engineer`; `pro` para `architect`, `reviewer` e `evidence-auditor`).
+  - Aplicado `commandExecutionPolicy: sandbox` nos 3 subagentes com `run_command` (`test-engineer`, `reviewer` e `evidence-auditor`).
+  - Mantidos os nomes atuais de `tools:` intactos por retrocompatibilidade (conforme evidência do Gate 3 / `PROP-007`).
 - **Detecção Rasa de Projetos de Vídeo/Motion (`scripts/detect-project.sh` & `scripts/ceh-enable-video.sh`)**:
   - `detect-project.sh` agora detecta marcadores leves de vídeo (`composition.html`, `hyperframes.config.*`, `package.json` com `"hyperframes"`/`"remotion"`, pastas `renders/`/`footage/` e busca `-maxdepth 2` ignorando `node_modules`/`.git`/`vendor`/`.venv` por `*.blend`, `*.mp4`, `*.mov`), permanecendo silencioso em projetos sem vídeo.
   - Novo helper idempotente `scripts/ceh-enable-video.sh` para instalar localmente em `.agents/` a regra, skill e subagente de `documentary-collage-motion`, acompanhado da bateria `tests/test-video-detection.sh` (`5/5 PASS`).
 
-### Changed (System One)
+### Fixed
+- **Conformidade `agentskills.io` nas skills do Core (`clearer-bugfix` e `learned-lesson`)**:
+  - Migrado `version: 2.0.0` top-level para `metadata.version: "2.0.0"` em ambas as skills.
+  - Convertido `compatibility:` de lista para string em `learned-lesson/SKILL.md`.
+  - Estendido `_simple_yaml_parse` e `TestFrontmatterSchema` em `test_content_schema.py` para suportar mapeamentos aninhados, booleanos e bloquear regressões de schema.
+
+### Changed
+- **Enxugamento das Regras `always_on` (`clearer-engineering/rules/`)**:
+  - `AGENTS.md` reduzido de `12.092` bytes para `4.478` bytes (`trigger: always_on`, prefixo estático para Prompt Caching), preservando 100% das salvaguardas (Safety Gate `DEV`/`HOMOLOGACAO`/`PRODUCAO`, Pre-Push CI Gate, protocolo CLEARER, Zero-Decision Rule, Goldfish Isolation, `OBSERVED`/`INFERRED`/`UNKNOWN`, `ceh-decide`/`diff-audit.sh`, Escada Ponytail v5, `chmod 0600`, bloqueio de `\n` literal e Ponytail UX).
+  - As 6 políticas satélites (`coding-policy.md`, `core-engineering.md`, `evidence-policy.md`, `git-safety.md`, `security-policy.md`, `testing-policy.md`) migradas de `always_on` para `trigger: model_decision` (`7.520` $\to$ `4.071` bytes somados).
 - **Motor System One (`scripts/ceh_decisions.py` — PR #43/#45):** modelo padrão atualizado de `gemini-decision-1` para `gemini-decision-2`, com override via variável de ambiente `CEH_DECISIONS_MODEL` (inclusive propagado no fallback offline).
+- **Orçamento `always_on` preservado (`+0 B`)**: `clearer-engineering/rules/AGENTS.md` não sofreu alterações na Onda 6.
 
 ## [2.3.3] - 2026-11-26
 
