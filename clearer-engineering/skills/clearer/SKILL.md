@@ -37,8 +37,9 @@ Antes de qualquer ação, classifique o risco da tarefa com base no custo de uma
 
 ## 3. Roteamento de Skills
 
-Identifique o objetivo da tarefa e ative o workflow correspondente:
+Identifique o objetivo da tarefa (ou execute `python3 scripts/ceh_decisions.py route --prompt "<demanda>" --human`) e ative o workflow correspondente:
 
+- **Entrevista de Requisitos / Especificação / Planejamento `HIGH`**: Use a skill `clearer-grill` (Design Tree adaptativa, Clarifier adversarial e contrato versionável em `docs/specs/`). Siga o sinal `grill_mode` do `ceh-decide route`: `FULL` exige `clearer-grill` antes de implementar; `LIGHT` aplica clarificação enxuta (`0–2` turnos); `SKIP` segue direto para a skill alvo.
 - **Nova Funcionalidade / Melhoria**: Use a skill `clearer-feature`.
 - **Correção de Bug / Diagnóstico de Erro**: Use a skill `clearer-bugfix` (Systematic Debugging v2.0 — 5 Gates Bloqueantes: Triagem, Reprodução Red, Matriz de Hipóteses, Causa Raiz e Fix Mínimo com Prevenção em 3 Níveis).
 - **Refatoração / Limpeza de Código**: Use a skill `clearer-refactor`.
