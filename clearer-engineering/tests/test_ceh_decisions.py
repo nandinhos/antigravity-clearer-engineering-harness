@@ -692,6 +692,92 @@ class TestCehDecisionsEngine(unittest.TestCase):
         self.assertFalse(res_bad["spec_ready"])
         self.assertIn("has_internal_contradiction", res_bad["blocking_defects"])
 
+    def test_grill_check_rejects_empty_or_placeholder_out_of_scope_and_rigid(self) -> None:
+        """
+        DADO specs com seção FORA DE ESCOPO vazia, contendo apenas marcadores/placeholders
+        ('-', '*', '...', 'TBD', '[NEEDS CLARIFICATION]'), ou RIGID com checkbox vazio/placeholder
+        QUANDO run_grill_check é executado em FALLBACK_OFFLINE
+        ENTÃO nenhuma seção vazia ou com placeholder passa (noul < 0.70 e spec_ready=False),
+        enquanto exclusões concretas continuam sendo aprovadas.
+        """
+        spec_empty_oos = (
+            "### RIGID\n"
+            "- [ ] `RF-01`: CLI retorna JSON com exit 0.\n\n"
+            "### FORA DE ESCOPO\n"
+        )
+        res_empty_oos = cd.run_grill_check(spec_empty_oos, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_empty_oos["answers"]["has_explicit_out_of_scope"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_empty_oos["spec_ready"])
+        self.assertIn("has_explicit_out_of_scope", res_empty_oos["blocking_defects"])
+
+        spec_placeholder_oos = (
+            "### RIGID\n"
+            "- [ ] `RF-01`: CLI retorna JSON com exit 0.\n\n"
+            "### FORA DE ESCOPO\n"
+            "-\n"
+            "*\n"
+            "- ...\n"
+            "- TBD\n"
+            "- [NEEDS CLARIFICATION]\n"
+        )
+        res_ph_oos = cd.run_grill_check(spec_placeholder_oos, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_ph_oos["answers"]["has_explicit_out_of_scope"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_ph_oos["spec_ready"])
+        self.assertIn("has_explicit_out_of_scope", res_ph_oos["blocking_defects"])
+
+        spec_bold_empty_oos = (
+            "## Contrato Congelado\n"
+            "- **RIGID**: Endpoint retorna HTTP 200 com JSON válido\n"
+            "- **FORA DE ESCOPO**:\n"
+        )
+        res_bold_oos = cd.run_grill_check(spec_bold_empty_oos, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_bold_oos["answers"]["has_explicit_out_of_scope"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_bold_oos["spec_ready"])
+        self.assertIn("has_explicit_out_of_scope", res_bold_oos["blocking_defects"])
+
+        spec_placeholder_rigid = (
+            "### RIGID\n"
+            "- [ ]\n"
+            "- [ ] ...\n"
+            "- [ ] TBD\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não alterar banco de dados.\n"
+        )
+        res_ph_rigid = cd.run_grill_check(spec_placeholder_rigid, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_ph_rigid["answers"]["has_verifiable_rigid_criteria"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_ph_rigid["spec_ready"])
+        self.assertIn("has_verifiable_rigid_criteria", res_ph_rigid["blocking_defects"])
+
+        spec_concrete_both = (
+            "### RIGID\n"
+            "- [ ] `RF-01`: CLI retorna JSON com exit 0.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não adicionar dependências externas.\n"
+        )
+        res_ok = cd.run_grill_check(spec_concrete_both, api_key="", telemetry_path=self.telemetry_file)
+        self.assertGreaterEqual(
+            float(res_ok["answers"]["has_explicit_out_of_scope"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertGreaterEqual(
+            float(res_ok["answers"]["has_verifiable_rigid_criteria"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertTrue(res_ok["spec_ready"])
+        self.assertEqual(res_ok["blocking_defects"], [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

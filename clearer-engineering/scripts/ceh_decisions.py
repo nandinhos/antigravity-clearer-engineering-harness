@@ -476,11 +476,12 @@ def _extract_spec_section(raw: str, section: str) -> Optional[str]:
     elif section == "out_of_scope":
         heading_pat = (
             r"(?:^|\n)#{1,4}\s*[^\n]*(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
-            r"whitelist\s+negativa)[^\n]*(.*?)(?=\n#{1,4}\s|\Z)"
+            r"whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)[^\n]*(.*?)(?=\n#{1,4}\s|\Z)"
         )
         bold_pat = (
             r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
-            r"whitelist\s+negativa)`?\*\*|`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
+            r"whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)`?\*\*|"
+            r"`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
             r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|flexible|invariants?|clarifier)`?\*\*|"
             r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,4}\s|\Z)"
         )
@@ -489,6 +490,26 @@ def _extract_spec_section(raw: str, section: str) -> Optional[str]:
 
     m = re.search(heading_pat, raw, re.I | re.S) or re.search(bold_pat, raw, re.I | re.S)
     return m.group(1) if m else None
+
+
+def _concrete_spec_lines(section_text: str) -> List[str]:
+    """Retorna apenas linhas concretas de uma seção de spec (ignora vazias, marcadores puros e placeholders)."""
+    placeholder_re = re.compile(
+        r"(\[needs\s+clarification\]|\bneeds_clarification\b|\btbd\b|\btodo\s*:|\ba\s+definir\b|\bpendente\s+de\s+decis[ãa]o\b|\?\?\?)",
+        re.I,
+    )
+    exact_placeholder_re = re.compile(r"^(?:todo|pendente|placeholder)$", re.I)
+    concrete: List[str] = []
+    for line in section_text.splitlines():
+        cleaned = re.sub(r"^\s*(?:>\s*)?(?:[-*+]\s*(?:\[[ xX]\]\s*)?|\d+\.\s*)?", "", line).strip()
+        if not cleaned:
+            continue
+        if not re.search(r"[a-zA-Z0-9À-ÿ]", cleaned):
+            continue
+        if placeholder_re.search(cleaned) or exact_placeholder_re.fullmatch(cleaned.strip(" .:-_")):
+            continue
+        concrete.append(line)
+    return concrete
 
 
 def _strip_spec_section(raw: str, section_pat: str, stop_pat: str) -> str:
@@ -616,13 +637,13 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
         return 0.05, 0.90
 
     if q_id == "has_explicit_out_of_scope":
-        ok = bool(
-            re.search(
-                r"(fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)",
-                lower_in,
-            )
-        )
-        return (0.94, 0.92) if ok else (0.04, 0.91)
+        oos_section = _extract_spec_section(raw, "out_of_scope")
+        if oos_section is None:
+            return 0.04, 0.91
+        concrete_exclusions = _concrete_spec_lines(oos_section)
+        if concrete_exclusions:
+            return 0.94, 0.92
+        return 0.40, 0.85
 
     if q_id == "has_verifiable_rigid_criteria":
         rigid_section = _extract_spec_section(raw, "rigid")
@@ -634,10 +655,13 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
                 )
             )
             return (0.45, 0.80) if has_rigid_header else (0.05, 0.90)
+        concrete_rigid = "\n".join(_concrete_spec_lines(rigid_section)).lower()
+        if not concrete_rigid:
+            return 0.45, 0.80
         has_verifiable_signal = bool(
             re.search(
                 r"(- \[[ xX]\]|\brf-\d+|\bexit\s+(?:code\s*)?[01]\b|<=|>=|==|schema|json|endpoint|retorna|retornar|pass\s+\d+/\d+)",
-                rigid_section.lower(),
+                concrete_rigid,
             )
         )
         return (0.93, 0.91) if has_verifiable_signal else (0.45, 0.80)
@@ -691,7 +715,7 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
             else:
                 positive_scope = _strip_spec_section(
                     raw,
-                    r"(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa)",
+                    r"(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)",
                     r"(?:rigid|flexible|invariants?|clarifier)",
                 ).lower()
 
