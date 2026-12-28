@@ -778,6 +778,101 @@ class TestCehDecisionsEngine(unittest.TestCase):
         self.assertTrue(res_ok["spec_ready"])
         self.assertEqual(res_ok["blocking_defects"], [])
 
+    def test_grill_check_preserves_nested_subheadings_in_sections(self) -> None:
+        """
+        DADO um spec cujas seções ### RIGID e ### FORA DE ESCOPO contêm sub-headings aninhados (####, #####)
+        QUANDO run_grill_check avalia critérios verificáveis, exclusões e vazamento de implementação
+        ENTÃO o conteúdo sob sub-headings aninhados é preservado até o próximo heading de nível <= abertura.
+        """
+        spec_nested = (
+            "### RIGID\n"
+            "#### RF-01: Endpoint de Usuários\n"
+            "- [ ] Endpoint `/users` retorna JSON com status 200 e `exit 0` nos testes.\n"
+            "##### Validação de Schema\n"
+            "- [ ] Campos obrigatórios validados conforme schema.\n\n"
+            "### FLEXIBLE\n"
+            "#### Organização Interna\n"
+            "- Pode usar helper privado e classe interna.\n\n"
+            "### FORA DE ESCOPO\n"
+            "#### Restrições de Segurança\n"
+            "- Não adicionar autenticação nesta fase.\n"
+        )
+        res_ok = cd.run_grill_check(spec_nested, api_key="", telemetry_path=self.telemetry_file)
+        self.assertGreaterEqual(
+            float(res_ok["answers"]["has_verifiable_rigid_criteria"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertGreaterEqual(
+            float(res_ok["answers"]["has_explicit_out_of_scope"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertLess(
+            float(res_ok["answers"]["mixes_implementation_into_rigid"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertTrue(res_ok["spec_ready"])
+        self.assertEqual(res_ok["blocking_defects"], [])
+
+        spec_nested_impl_leak = (
+            "### RIGID\n"
+            "#### RF-01: Detalhe Interno Indevido\n"
+            "- [ ] Usar helper privado para retornar JSON com exit 0.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não alterar banco de dados.\n"
+        )
+        res_leak = cd.run_grill_check(spec_nested_impl_leak, api_key="", telemetry_path=self.telemetry_file)
+        self.assertFalse(res_leak["spec_ready"])
+        self.assertIn("mixes_implementation_into_rigid", res_leak["blocking_defects"])
+
+    def test_grill_check_shared_backtick_token_contradiction_requires_conflicting_action(self) -> None:
+        """
+        DADO um spec onde RIGID e FORA DE ESCOPO mencionam o mesmo token em crase (`/users`)
+        QUANDO FORA DE ESCOPO proíbe outra feature (autenticação) vs quando proíbe a mesma ação ou modificar o recurso
+        ENTÃO mencionar o mesmo token sem conflito de ação retorna spec_ready=True,
+        enquanto conflito de mutação/criação ou mesma feature proibida acusa has_internal_contradiction.
+        """
+        spec_no_conflict = (
+            "### RIGID\n"
+            "- [ ] Endpoint `/users` retorna JSON com status 200.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não adicionar autenticação ao endpoint `/users`.\n"
+        )
+        res_ok = cd.run_grill_check(spec_no_conflict, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_ok["answers"]["has_internal_contradiction"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertTrue(res_ok["spec_ready"])
+        self.assertEqual(res_ok["blocking_defects"], [])
+
+        spec_direct_ban_conflict = (
+            "### RIGID\n"
+            "- [ ] Alterar `safety-gate.py` para liberar nova rota e retornar exit 0.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Proibido modificar `safety-gate.py`.\n"
+        )
+        res_ban = cd.run_grill_check(spec_direct_ban_conflict, api_key="", telemetry_path=self.telemetry_file)
+        self.assertGreaterEqual(
+            float(res_ban["answers"]["has_internal_contradiction"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_ban["spec_ready"])
+        self.assertIn("has_internal_contradiction", res_ban["blocking_defects"])
+
+        spec_same_feature_conflict = (
+            "### RIGID\n"
+            "- [ ] Adicionar autenticação ao endpoint `/users` retornando JSON com status 200.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não adicionar autenticação ao endpoint `/users`.\n"
+        )
+        res_feat = cd.run_grill_check(spec_same_feature_conflict, api_key="", telemetry_path=self.telemetry_file)
+        self.assertGreaterEqual(
+            float(res_feat["answers"]["has_internal_contradiction"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_feat["spec_ready"])
+        self.assertIn("has_internal_contradiction", res_feat["blocking_defects"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

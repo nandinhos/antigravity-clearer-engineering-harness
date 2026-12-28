@@ -455,45 +455,74 @@ def _deterministic_fallback_evaluator(
     return {"model": f"{model_name}-offline-fallback", "answers": answers}
 
 
+def _extract_markdown_heading_section(raw: str, title_pat: str) -> Optional[str]:
+    """
+    Extrai o conteúdo de uma seção Markdown cujo heading casa `title_pat`,
+    encerrando somente no próximo heading de nível igual ou superior (`1..open_level`)
+    e preservando sub-headings aninhados (ex.: `#### RF-01:` dentro de `### RIGID`).
+    """
+    heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+    title_re = re.compile(title_pat, re.I)
+    lines = raw.splitlines()
+    for idx, line in enumerate(lines):
+        m = heading_re.match(line)
+        if not m or not title_re.search(m.group(2)):
+            continue
+        open_level = len(m.group(1))
+        body: List[str] = []
+        for nxt in lines[idx + 1 :]:
+            nm = heading_re.match(nxt)
+            if nm and len(nm.group(1)) <= open_level:
+                break
+            body.append(nxt)
+        return "\n".join(body)
+    return None
+
+
 def _extract_spec_section(raw: str, section: str) -> Optional[str]:
     """
-    Extrai o conteúdo de uma seção de spec (`rigid` ou `out_of_scope`), suportando
-    tanto headings Markdown (`#{1,4} ...`) quanto itens em lista/negrito (`- **RIGID**: ...`).
-    Retorna `None` se a seção não existir explicitamente; pode retornar string vazia se a seção estiver vazia.
+    Extrai o conteúdo de uma seção de spec (`rigid`, `flexible` ou `out_of_scope`),
+    suportando headings Markdown (com preservação de sub-headings) e listas em negrito.
+    Retorna `None` se a seção não existir explicitamente; pode retornar string vazia se estiver vazia.
     """
     if section == "rigid":
-        heading_pat = (
-            r"(?:^|\n)#{1,4}\s*[^\n]*(?:\brigid\b|crit[ée]rios?\s+de\s+aceite|"
-            r"requisitos?\s+verific[áa]veis?|done\s+criteria)[^\n]*(.*?)(?=\n#{1,4}\s|\Z)"
-        )
+        title_pat = r"(?:\brigid\b|crit[ée]rios?\s+de\s+aceite|requisitos?\s+verific[áa]veis?|done\s+criteria)"
         bold_pat = (
             r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|crit[ée]rios?\s+de\s+aceite|"
             r"requisitos?\s+verific[áa]veis?|done\s+criteria)`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
             r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
             r"invariants?|clarifier)`?\*\*|`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
-            r"invariants?|clarifier)`)|\n#{1,4}\s|\Z)"
+            r"invariants?|clarifier)`)|\n#{1,6}\s|\Z)"
+        )
+    elif section == "flexible":
+        title_pat = r"\bflexible\b"
+        bold_pat = (
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?flexible`?\*\*|`flexible`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`?\*\*|`(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`)|\n#{1,6}\s|\Z)"
         )
     elif section == "out_of_scope":
-        heading_pat = (
-            r"(?:^|\n)#{1,4}\s*[^\n]*(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
-            r"whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)[^\n]*(.*?)(?=\n#{1,4}\s|\Z)"
-        )
+        title_pat = r"(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)"
         bold_pat = (
             r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
             r"whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)`?\*\*|"
             r"`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
             r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|flexible|invariants?|clarifier)`?\*\*|"
-            r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,4}\s|\Z)"
+            r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,6}\s|\Z)"
         )
     else:
         return None
 
-    m = re.search(heading_pat, raw, re.I | re.S) or re.search(bold_pat, raw, re.I | re.S)
+    heading_content = _extract_markdown_heading_section(raw, title_pat)
+    if heading_content is not None:
+        return heading_content
+    m = re.search(bold_pat, raw, re.I | re.S)
     return m.group(1) if m else None
 
 
 def _concrete_spec_lines(section_text: str) -> List[str]:
-    """Retorna apenas linhas concretas de uma seção de spec (ignora vazias, marcadores puros e placeholders)."""
+    """Retorna apenas linhas concretas de uma seção de spec (ignora vazias, headings puros, marcadores e placeholders)."""
     placeholder_re = re.compile(
         r"(\[needs\s+clarification\]|\bneeds_clarification\b|\btbd\b|\btodo\s*:|\ba\s+definir\b|\bpendente\s+de\s+decis[ãa]o\b|\?\?\?)",
         re.I,
@@ -501,6 +530,8 @@ def _concrete_spec_lines(section_text: str) -> List[str]:
     exact_placeholder_re = re.compile(r"^(?:todo|pendente|placeholder)$", re.I)
     concrete: List[str] = []
     for line in section_text.splitlines():
+        if re.match(r"^\s*#{1,6}\s+", line):
+            continue
         cleaned = re.sub(r"^\s*(?:>\s*)?(?:[-*+]\s*(?:\[[ xX]\]\s*)?|\d+\.\s*)?", "", line).strip()
         if not cleaned:
             continue
@@ -513,16 +544,26 @@ def _concrete_spec_lines(section_text: str) -> List[str]:
 
 
 def _strip_spec_section(raw: str, section_pat: str, stop_pat: str) -> str:
-    """Remove blocos de uma seção específica (heading e lista/negrito) de um rascunho de spec."""
-    cleaned = re.sub(
-        rf"(?:^|\n)#{1,4}\s*[^\n]*{section_pat}[^\n]*.*?(?=\n#{1,4}\s|\Z)",
-        "\n",
-        raw,
-        flags=re.I | re.S,
-    )
+    """Remove blocos de uma seção específica (heading com sub-headings aninhados e lista/negrito) de um spec."""
+    heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+    sec_re = re.compile(section_pat, re.I)
+    kept: List[str] = []
+    skip_level: Optional[int] = None
+    for line in raw.splitlines():
+        m = heading_re.match(line)
+        if m:
+            lvl = len(m.group(1))
+            if skip_level is not None and lvl <= skip_level:
+                skip_level = None
+            if skip_level is None and sec_re.search(m.group(2)):
+                skip_level = lvl
+                continue
+        if skip_level is None:
+            kept.append(line)
+    cleaned = "\n".join(kept)
     cleaned = re.sub(
         rf"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?{section_pat}`?\*\*|`{section_pat}`)\s*:?[^\n]*.*?"
-        rf"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?{stop_pat}`?\*\*|`{stop_pat}`)|\n#{1,4}\s|\Z)",
+        rf"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?{stop_pat}`?\*\*|`{stop_pat}`)|\n#{{1,6}}\s|\Z)",
         "\n",
         cleaned,
         flags=re.I | re.S,
@@ -694,13 +735,56 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
         if rigid_section is not None and oos_section is not None:
             rigid_txt = rigid_section.lower()
             oos_txt = oos_section.lower()
-            oos_code_terms = set(re.findall(r"`([a-z0-9_./-]{3,})`", oos_txt))
-            for term in oos_code_terms:
-                if term in rigid_txt:
+            action_verb_pat = (
+                r"\b(?:criar|cria[çc][ãa]o|modificar|modifica[çc][ãa]o|alterar|altera[çc][ãa]o|"
+                r"editar|edi[çc][ãa]o|tocar|gravar|escrever|implementar|adicionar|incluir|"
+                r"integrar|usar|instalar|remover|deletar|excluir|recriar|atualizar)\b"
+            )
+            qualifier_words = {
+                "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas",
+                "ao", "à", "aos", "às", "com", "de", "do", "da", "dos", "das", "para",
+                "subcomando", "comando", "arquivo", "recurso", "endpoint", "rota",
+                "módulo", "modulo", "serviço", "servico", "tabela", "diretório",
+                "diretorio", "pasta", "pacote", "ferramenta", "plugin", "biblioteca",
+                "skill", "agente", "mesmo", "mesma", "este", "esta", "esse", "essa",
+            }
+            for oos_line in oos_txt.splitlines():
+                for tm in re.finditer(r"`([a-z0-9_./-]{3,})`", oos_line):
+                    term = tm.group(1)
+                    if term not in rigid_txt:
+                        continue
+                    prefix = oos_line[: tm.start()]
+                    verb_matches = list(re.finditer(action_verb_pat, prefix))
+                    if not verb_matches:
+                        continue
+                    between = prefix[verb_matches[-1].end() :]
+                    between_tokens = [
+                        w for w in re.findall(r"[a-zà-ÿ0-9_-]+", between)
+                        if w not in qualifier_words and len(w) >= 3
+                    ]
+                    direct_resource_ban = len(between_tokens) == 0
+
                     for rline in rigid_txt.splitlines():
-                        if term in rline and not re.search(r"\b(n[ãa]o|nunca|sem|proibid|evitar|fora)\b", rline):
+                        if term not in rline:
+                            continue
+                        term_pos = rline.find(term)
+                        r_clause = re.split(r"[;.]", rline[:term_pos])[-1]
+                        if re.search(
+                            r"\b(n[ãa]o|nunca|proibid\w*|evitar|vedad\w*|jamais|fora)\b|"
+                            r"\bsem\s+(?:usar\s+|executar\s+|rodar\s+|fazer\s+)?$",
+                            r_clause,
+                        ):
+                            continue
+                        if not re.search(action_verb_pat, r_clause):
+                            continue
+                        if direct_resource_ban:
                             contradiction = True
                             break
+                        if all(tok in rline for tok in between_tokens):
+                            contradiction = True
+                            break
+                    if contradiction:
+                        break
                 if contradiction:
                     break
         if not contradiction:
