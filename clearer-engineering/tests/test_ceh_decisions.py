@@ -555,6 +555,72 @@ class TestCehDecisionsEngine(unittest.TestCase):
         )
         self.assertNotEqual(p_no_research.returncode, 0)
 
+    def test_route_low_risk_escalates_on_low_confidence_invariant_7(self) -> None:
+        """
+        DADO resposta LIVE_API com risk_dial=LOW (alta confiança) e ambiguity_complexity=NONE
+        mas has_business_ambiguity com confidence=0.50 (< 0.75)
+        QUANDO run_route aplica o Invariante 7 (P2-C1)
+        ENTÃO grill_mode escala para LIGHT e recommended_granularity é forçada para ATOMIC_1 (nunca SKIP).
+        """
+        def low_risk_uncertain_transport(endpoint: str, payload: Dict[str, Any], api_key: str, timeout: float) -> Dict[str, Any]:
+            return {
+                "model": "gemini-decision-2",
+                "answers": {
+                    "risk_dial": {"choice": "LOW", "probabilities": {"LOW": 0.94}, "confidence": 0.94},
+                    "target_skill": {"choice": "clearer-map", "probabilities": {"clearer-map": 0.92}, "confidence": 0.92},
+                    "has_business_ambiguity": {"noul": 0.40, "confidence": 0.50},
+                    "ambiguity_complexity": {"choice": "NONE", "probabilities": {"NONE": 0.88}, "confidence": 0.88},
+                    "needs_domain_invariants": {"noul": 0.05, "confidence": 0.91},
+                    "external_research_tier": {"choice": "LOCAL_ONLY", "probabilities": {"LOCAL_ONLY": 0.93}, "confidence": 0.93},
+                },
+            }
+
+        res = cd.run_route(
+            "Listar módulos do serviço de relatório",
+            api_key="test-mock-key",
+            transport=low_risk_uncertain_transport,
+            telemetry_path=self.telemetry_file,
+        )
+        self.assertEqual(res["mode"], "LIVE_API")
+        self.assertEqual(res["recommended_risk_dial"], "LOW")
+        self.assertEqual(res["ambiguity_complexity"], "NONE")
+        self.assertEqual(res["grill_mode"], "LIGHT")
+        self.assertEqual(res["recommended_granularity"], "ATOMIC_1")
+
+    def test_grill_check_bold_list_rigid_isolates_flexible_implementation_details(self) -> None:
+        """
+        DADO um spec com ## Contrato Congelado usando itens em lista/negrito (- **RIGID**: / - **FLEXIBLE**:)
+        QUANDO detalhes internos aparecem apenas em FLEXIBLE vs dentro de RIGID (P2-C2)
+        ENTÃO FLEXIBLE não causa falso positivo (spec_ready=True) e vazamento em RIGID segue bloqueando.
+        """
+        spec_clean_bold = (
+            "## Contrato Congelado\n"
+            "- **RIGID**: Endpoint retorna HTTP 200 com JSON válido\n"
+            "- **FLEXIBLE**: usar helper privado e classe interna\n"
+            "- **FORA DE ESCOPO**: NÃO alterar banco de dados\n"
+        )
+        res_ok = cd.run_grill_check(spec_clean_bold, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_ok["answers"]["mixes_implementation_into_rigid"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertTrue(res_ok["spec_ready"])
+        self.assertEqual(res_ok["blocking_defects"], [])
+
+        spec_leak_bold = (
+            "## Contrato Congelado\n"
+            "- **RIGID**: Endpoint retorna HTTP 200 com JSON válido e usar helper privado\n"
+            "- **FLEXIBLE**: organização interna de módulos\n"
+            "- **FORA DE ESCOPO**: NÃO alterar banco de dados\n"
+        )
+        res_bad = cd.run_grill_check(spec_leak_bold, api_key="", telemetry_path=self.telemetry_file)
+        self.assertGreaterEqual(
+            float(res_bad["answers"]["mixes_implementation_into_rigid"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_bad["spec_ready"])
+        self.assertIn("mixes_implementation_into_rigid", res_bad["blocking_defects"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

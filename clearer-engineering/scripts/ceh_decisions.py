@@ -587,15 +587,43 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
         return 0.05, 0.90
 
     if q_id == "mixes_implementation_into_rigid":
-        rigid_match = re.search(
-            r"(?:^|\n)#{1,4}\s*.*?\brigid\b.*?\n(.*?)(?=\n#{1,4}\s|\Z)",
+        rigid_heading = re.search(
+            r"(?:^|\n)#{1,4}\s*[^\n]*\brigid\b[^\n]*\n(.*?)(?=\n#{1,4}\s|\Z)",
             raw,
             re.I | re.S,
         )
-        rigid_block = rigid_match.group(1).lower() if rigid_match else lower_in
+        rigid_bold = re.search(
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?rigid`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`?\*\*|"
+            r"`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
+            raw,
+            re.I | re.S,
+        )
+        if rigid_heading:
+            rigid_block = rigid_heading.group(1).lower()
+        elif rigid_bold:
+            rigid_block = rigid_bold.group(1).lower()
+        else:
+            # Sem marcador RIGID explícito: remove blocos FLEXIBLE antes de inspecionar
+            without_flex = re.sub(
+                r"(?:^|\n)#{1,4}\s*[^\n]*\bflexible\b[^\n]*\n.*?(?=\n#{1,4}\s|\Z)",
+                "\n",
+                raw,
+                flags=re.I | re.S,
+            )
+            without_flex = re.sub(
+                r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?flexible`?\*\*|`flexible`)\s*:?[^\n]*.*?"
+                r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`?\*\*|"
+                r"`(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
+                "\n",
+                without_flex,
+                flags=re.I | re.S,
+            )
+            rigid_block = without_flex.lower()
         impl_leak = bool(
             re.search(
-                r"(\bdef\s+_[a-z0-9_]+|helper\s+privad|fun[çc][ãa]o\s+interna|vari[áa]vel\s+interna|nome\s+interno\s+d[ao]|implementar\s+com\s+loop\s+while|linha\s+exata\s+\d+)",
+                r"(\bdef\s+_[a-z0-9_]+|helper\s+privad|fun[çc][ãa]o\s+interna|classe\s+interna|"
+                r"vari[áa]vel\s+interna|nome\s+interno\s+d[ao]|implementar\s+com\s+loop\s+while|linha\s+exata\s+\d+)",
                 rigid_block,
             )
         )
@@ -603,12 +631,25 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
 
     if q_id == "has_internal_contradiction":
         rigid_match = re.search(
-            r"(?:^|\n)#{1,4}\s*.*?\brigid\b.*?\n(.*?)(?=\n#{1,4}\s|\Z)",
+            r"(?:^|\n)#{1,4}\s*[^\n]*\brigid\b[^\n]*\n(.*?)(?=\n#{1,4}\s|\Z)",
+            raw,
+            re.I | re.S,
+        ) or re.search(
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?rigid`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`?\*\*|"
+            r"`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
             raw,
             re.I | re.S,
         )
         oos_match = re.search(
-            r"(?:^|\n)#{1,4}\s*.*?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope).*?\n(.*?)(?=\n#{1,4}\s|\Z)",
+            r"(?:^|\n)#{1,4}\s*[^\n]*(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)[^\n]*\n(.*?)(?=\n#{1,4}\s|\Z)",
+            raw,
+            re.I | re.S,
+        ) or re.search(
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`?\*\*|"
+            r"`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|flexible|invariants?|clarifier)`?\*\*|"
+            r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
             raw,
             re.I | re.S,
         )
@@ -1285,13 +1326,13 @@ def run_route(
     ):
         grill_mode = "FULL"
     elif (
-        risk_choice == "MEDIUM"
-        and (
-            requires_clarification
-            or ambiguity_complexity == "MEDIUM_BRANCH"
-            or min_confidence < MIN_CONFIDENCE_THRESHOLD
+        min_confidence < MIN_CONFIDENCE_THRESHOLD
+        or (
+            risk_choice == "MEDIUM"
+            and (requires_clarification or ambiguity_complexity == "MEDIUM_BRANCH")
         )
-    ) or (ambiguity_complexity == "LOW_PARAMETRIC" and requires_clarification):
+        or (ambiguity_complexity == "LOW_PARAMETRIC" and requires_clarification)
+    ):
         grill_mode = "LIGHT"
     else:
         grill_mode = "SKIP"
