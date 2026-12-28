@@ -158,6 +158,7 @@ CLAIM_AUDIT_CRITERIA: Dict[str, str] = {
 
 # ------------------------------------------------------------------------------
 # Catálogo de Roteamento do Dispatcher (skills/clearer/SKILL.md §2 e §3)
+# shortcut: teto = 3 ciclos reais exigindo roteamento de pesquisa mid-turn fora do route; gatilho = extrair external_research_tier para subcomando research-route
 # ------------------------------------------------------------------------------
 ROUTER_QUESTIONS: Dict[str, Dict[str, Any]] = {
     "risk_dial": {
@@ -181,6 +182,7 @@ ROUTER_QUESTIONS: Dict[str, Dict[str, Any]] = {
             "clearer-map": "Read-only architectural mapping and codebase discovery.",
             "clearer-test": "Executing, writing, or verifying deterministic test suites.",
             "learned-lesson": "Extracting and persisting a technical lesson learned or best practice.",
+            "clearer-grill": "Interactive requirements interview, design tree elicitation, or freezing an ambiguous/high-risk specification.",
         },
     },
     "has_business_ambiguity": {
@@ -191,7 +193,92 @@ ROUTER_QUESTIONS: Dict[str, Dict[str, Any]] = {
             "NOT FOR (NO): Self-contained engineering tasks or questions that can be resolved by reading the code."
         ),
     },
+    "ambiguity_complexity": {
+        "type": "choice",
+        "instructions": "Classify the structural complexity of open ambiguities in the developer request.",
+        "criteria": {
+            "NONE": "Self-contained task with clear scope verifiable directly from the codebase.",
+            "LOW_PARAMETRIC": "Minor orthogonal leaf parameters, defaults, or scope confirmations with no architectural impact.",
+            "MEDIUM_BRANCH": "Two or more independent business or API boundary choices that do not alter core architecture.",
+            "HIGH_ARCHITECTURAL": "Mutually exclusive architectural paths, schema/auth contracts, domain invariants, or high-risk trade-offs.",
+        },
+    },
+    "needs_domain_invariants": {
+        "type": "noul",
+        "instructions": (
+            "WHAT (YES): Involves stateful business domains, finance/billing, authentication/permissions, "
+            "critical lifecycles, or multiple interacting aggregates requiring explicit invariants. "
+            "NOT FOR (NO): Stateless utilities, formatting, docs, or isolated single-function changes."
+        ),
+    },
+    "external_research_tier": {
+        "type": "choice",
+        "instructions": "Select the minimum external verification tier needed beyond local repository files.",
+        "criteria": {
+            "LOCAL_ONLY": "Fully answerable from local repository code, git history, specs, and local memory.",
+            "NATIVE_FREE": "Requires lightweight official docs, API references, or standard web search (zero-credit tier).",
+            "DEEP_EXTERNAL": "Requires deep multi-page extraction, site crawling, or structured external research.",
+            "BROWSER_UI": "Requires live interactive browser rendering, DOM/UI inspection, authenticated web app, or visual layout checks.",
+        },
+    },
 }
+
+# ------------------------------------------------------------------------------
+# Catálogo de Prontidão de Especificação (skills/clearer-grill/SKILL.md — Etapa 4)
+# ------------------------------------------------------------------------------
+GRILL_CHECK_QUESTIONS: Dict[str, Dict[str, Any]] = {
+    "has_unresolved_ambiguity": {
+        "type": "noul",
+        "instructions": (
+            "WHAT (YES): The specification draft still contains unresolved ambiguities, open TODOs, "
+            "[NEEDS CLARIFICATION] markers, or undecided mutually exclusive options. "
+            "NOT FOR (NO): All blocking questions are explicitly resolved with concrete decisions."
+        ),
+    },
+    "has_explicit_out_of_scope": {
+        "type": "noul",
+        "instructions": (
+            "WHAT (YES): The specification explicitly defines what is out of scope (FORA DE ESCOPO / "
+            "OUT OF SCOPE / negative whitelist). "
+            "NOT FOR (NO): Scope exclusions are absent, vague, or only implied."
+        ),
+    },
+    "has_verifiable_rigid_criteria": {
+        "type": "noul",
+        "instructions": (
+            "WHAT (YES): The specification contains concrete, binary, verifiable RIGID acceptance criteria "
+            "(checklists, exit codes, schemas, or measurable assertions). "
+            "NOT FOR (NO): Only vague goals or subjective adjectives without verifiable acceptance criteria."
+        ),
+    },
+    "mixes_implementation_into_rigid": {
+        "type": "noul",
+        "instructions": (
+            "WHAT (YES): RIGID requirements prescribe internal implementation mechanics (private helper names, "
+            "internal variable names, line-by-line code choices) that belong in FLEXIBLE. "
+            "NOT FOR (NO): RIGID specifies observable contracts, schemas, interfaces, and verifiable outcomes."
+        ),
+    },
+    "has_internal_contradiction": {
+        "type": "noul",
+        "instructions": (
+            "WHAT (YES): The specification contradicts itself across sections (e.g., RIGID demands something "
+            "forbidden in FORA DE ESCOPO or INVARIANTS, or mutually exclusive constraints). "
+            "NOT FOR (NO): Consistent requirements across all sections."
+        ),
+    },
+}
+
+GRILL_DEFECT_POSITIVE_KEYS = (
+    "has_unresolved_ambiguity",
+    "mixes_implementation_into_rigid",
+    "has_internal_contradiction",
+)
+
+GRILL_REQUIRED_PRESENT_KEYS = (
+    "has_explicit_out_of_scope",
+    "has_verifiable_rigid_criteria",
+)
 
 # ------------------------------------------------------------------------------
 # Catálogo de Fechamento Epistêmico (ceh-stop-guard.py)
@@ -368,6 +455,122 @@ def _deterministic_fallback_evaluator(
     return {"model": f"{model_name}-offline-fallback", "answers": answers}
 
 
+def _extract_markdown_heading_section(raw: str, title_pat: str) -> Optional[str]:
+    """
+    Extrai o conteúdo de uma seção Markdown cujo heading casa `title_pat`,
+    encerrando somente no próximo heading de nível igual ou superior (`1..open_level`)
+    e preservando sub-headings aninhados (ex.: `#### RF-01:` dentro de `### RIGID`).
+    """
+    heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+    title_re = re.compile(title_pat, re.I)
+    lines = raw.splitlines()
+    for idx, line in enumerate(lines):
+        m = heading_re.match(line)
+        if not m or not title_re.search(m.group(2)):
+            continue
+        open_level = len(m.group(1))
+        body: List[str] = []
+        for nxt in lines[idx + 1 :]:
+            nm = heading_re.match(nxt)
+            if nm and len(nm.group(1)) <= open_level:
+                break
+            body.append(nxt)
+        return "\n".join(body)
+    return None
+
+
+def _extract_spec_section(raw: str, section: str) -> Optional[str]:
+    """
+    Extrai o conteúdo de uma seção de spec (`rigid`, `flexible` ou `out_of_scope`),
+    suportando headings Markdown (com preservação de sub-headings) e listas em negrito.
+    Retorna `None` se a seção não existir explicitamente; pode retornar string vazia se estiver vazia.
+    """
+    if section == "rigid":
+        title_pat = r"(?:\brigid\b|crit[ée]rios?\s+de\s+aceite|requisitos?\s+verific[áa]veis?|done\s+criteria)"
+        bold_pat = (
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|crit[ée]rios?\s+de\s+aceite|"
+            r"requisitos?\s+verific[áa]veis?|done\s+criteria)`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`?\*\*|`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`)|\n#{1,6}\s|\Z)"
+        )
+    elif section == "flexible":
+        title_pat = r"\bflexible\b"
+        bold_pat = (
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?flexible`?\*\*|`flexible`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`?\*\*|`(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`)|\n#{1,6}\s|\Z)"
+        )
+    elif section == "out_of_scope":
+        title_pat = r"(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)"
+        bold_pat = (
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)`?\*\*|"
+            r"`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|flexible|invariants?|clarifier)`?\*\*|"
+            r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,6}\s|\Z)"
+        )
+    else:
+        return None
+
+    heading_content = _extract_markdown_heading_section(raw, title_pat)
+    if heading_content is not None:
+        return heading_content
+    m = re.search(bold_pat, raw, re.I | re.S)
+    return m.group(1) if m else None
+
+
+def _concrete_spec_lines(section_text: str) -> List[str]:
+    """Retorna apenas linhas concretas de uma seção de spec (ignora vazias, headings puros, marcadores e placeholders)."""
+    placeholder_re = re.compile(
+        r"(\[needs\s+clarification\]|\bneeds_clarification\b|\btbd\b|\btodo\s*:|\ba\s+definir\b|\bpendente\s+de\s+decis[ãa]o\b|\?\?\?)",
+        re.I,
+    )
+    exact_placeholder_re = re.compile(r"^(?:todo|pendente|placeholder)$", re.I)
+    concrete: List[str] = []
+    for line in section_text.splitlines():
+        if re.match(r"^\s*#{1,6}\s+", line):
+            continue
+        cleaned = re.sub(r"^\s*(?:>\s*)?(?:[-*+]\s*(?:\[[ xX]\]\s*)?|\d+\.\s*)?", "", line).strip()
+        if not cleaned:
+            continue
+        if not re.search(r"[a-zA-Z0-9À-ÿ]", cleaned):
+            continue
+        if placeholder_re.search(cleaned) or exact_placeholder_re.fullmatch(cleaned.strip(" .:-_")):
+            continue
+        concrete.append(line)
+    return concrete
+
+
+def _strip_spec_section(raw: str, section_pat: str, stop_pat: str) -> str:
+    """Remove blocos de uma seção específica (heading com sub-headings aninhados e lista/negrito) de um spec."""
+    heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+    sec_re = re.compile(section_pat, re.I)
+    kept: List[str] = []
+    skip_level: Optional[int] = None
+    for line in raw.splitlines():
+        m = heading_re.match(line)
+        if m:
+            lvl = len(m.group(1))
+            if skip_level is not None and lvl <= skip_level:
+                skip_level = None
+            if skip_level is None and sec_re.search(m.group(2)):
+                skip_level = lvl
+                continue
+        if skip_level is None:
+            kept.append(line)
+    cleaned = "\n".join(kept)
+    cleaned = re.sub(
+        rf"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?{section_pat}`?\*\*|`{section_pat}`)\s*:?[^\n]*.*?"
+        rf"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?{stop_pat}`?\*\*|`{stop_pat}`)|\n#{{1,6}}\s|\Z)",
+        "\n",
+        cleaned,
+        flags=re.I | re.S,
+    )
+    return cleaned
+
+
 def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, float]:
     # 1. Diff Atomic Checks
     if q_id == "modifies_security_or_auth":
@@ -437,11 +640,187 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
             return 0.89, 0.90
         return 0.07, 0.88
 
-    # 2. Router Ambiguity Check
+    # 2. Router Ambiguity & Domain Invariants Checks
     if q_id == "has_business_ambiguity":
-        if len(raw.strip()) < 15 or "?" in raw and ("ou " in lower_in or "qual " in lower_in):
+        if (
+            len(raw.strip()) < 15
+            or ("?" in raw and any(m in lower_in for m in ("ou ", "qual ", "quais ", "vs ", "definir", "escolher", "decidir")))
+            or any(m in lower_in for m in ("requisitos ambíguos", "requisitos ambiguos", "alinhar requisitos", "entrevistar requisitos"))
+        ):
             return 0.76, 0.81
         return 0.08, 0.88
+
+    if q_id == "needs_domain_invariants":
+        domain_pattern = re.compile(
+            r"\b("
+            r"pagamento\w*|payment\w*|cobran[çc]a\w*|billing|fatura\w*|ledger|saldo\w*|"
+            r"transa[çc][ãaõo]\w*|auth\w*|autentica\w*|rbac|permiss[ãaõo]\w*|sess[ãaõo]\w*|"
+            r"ciclo\s+de\s+vida|lifecycle|m[áa]quina\s+de\s+estado|state\s+machine|stateful|"
+            r"agregad\w*|invariante\w*|invariant\w*|pedido\w*|order\w*|estoque\w*|inventory|"
+            r"multi-tenant|concorr[êe]ncia"
+            r")\b",
+            re.I,
+        )
+        hits = len(set(domain_pattern.findall(lower_in)))
+        if hits >= 2:
+            return 0.93, 0.91
+        if hits == 1:
+            return 0.86, 0.89
+        return 0.06, 0.90
+
+    # 2.5. Grill Check Spec Readiness Checks
+    if q_id == "has_unresolved_ambiguity":
+        if re.search(
+            r"(\[needs\s+clarification\]|\bneeds_clarification\b|\btbd\b|\btodo\s*:|\ba\s+definir\b|\bpendente\s+de\s+decis[ãa]o\b|\?\?\?)",
+            lower_in,
+        ):
+            return 0.94, 0.92
+        return 0.05, 0.90
+
+    if q_id == "has_explicit_out_of_scope":
+        oos_section = _extract_spec_section(raw, "out_of_scope")
+        if oos_section is None:
+            return 0.04, 0.91
+        concrete_exclusions = _concrete_spec_lines(oos_section)
+        if concrete_exclusions:
+            return 0.94, 0.92
+        return 0.40, 0.85
+
+    if q_id == "has_verifiable_rigid_criteria":
+        rigid_section = _extract_spec_section(raw, "rigid")
+        if rigid_section is None:
+            has_rigid_header = bool(
+                re.search(
+                    r"(\brigid\b|crit[ée]rios?\s+de\s+aceite|requisitos?\s+verific[áa]veis?|done\s+criteria)",
+                    lower_in,
+                )
+            )
+            return (0.45, 0.80) if has_rigid_header else (0.05, 0.90)
+        concrete_rigid = "\n".join(_concrete_spec_lines(rigid_section)).lower()
+        if not concrete_rigid:
+            return 0.45, 0.80
+        has_verifiable_signal = bool(
+            re.search(
+                r"(- \[[ xX]\]|\brf-\d+|\bexit\s+(?:code\s*)?[01]\b|<=|>=|==|schema|json|endpoint|retorna|retornar|pass\s+\d+/\d+)",
+                concrete_rigid,
+            )
+        )
+        return (0.93, 0.91) if has_verifiable_signal else (0.45, 0.80)
+
+    if q_id == "mixes_implementation_into_rigid":
+        rigid_section = _extract_spec_section(raw, "rigid")
+        if rigid_section is not None:
+            rigid_block = rigid_section.lower()
+        else:
+            # Sem marcador RIGID explícito: remove blocos FLEXIBLE antes de inspecionar
+            without_flex = _strip_spec_section(
+                raw,
+                r"\bflexible\b",
+                r"(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)",
+            )
+            rigid_block = without_flex.lower()
+        impl_leak = bool(
+            re.search(
+                r"(\bdef\s+_[a-z0-9_]+|helper\s+privad|fun[çc][ãa]o\s+interna|classe\s+interna|"
+                r"vari[áa]vel\s+interna|nome\s+interno\s+d[ao]|implementar\s+com\s+loop\s+while|linha\s+exata\s+\d+)",
+                rigid_block,
+            )
+        )
+        return (0.89, 0.87) if impl_leak else (0.05, 0.90)
+
+    if q_id == "has_internal_contradiction":
+        rigid_section = _extract_spec_section(raw, "rigid")
+        oos_section = _extract_spec_section(raw, "out_of_scope")
+        contradiction = False
+        if rigid_section is not None and oos_section is not None:
+            rigid_txt = rigid_section.lower()
+            oos_txt = oos_section.lower()
+            action_verb_pat = (
+                r"\b(?:criar|cria[çc][ãa]o|modificar|modifica[çc][ãa]o|alterar|altera[çc][ãa]o|"
+                r"editar|edi[çc][ãa]o|tocar|gravar|escrever|implementar|adicionar|incluir|"
+                r"integrar|usar|instalar|remover|deletar|excluir|recriar|atualizar)\b"
+            )
+            qualifier_words = {
+                "o", "a", "os", "as", "um", "uma", "em", "no", "na", "nos", "nas",
+                "ao", "à", "aos", "às", "com", "de", "do", "da", "dos", "das", "para",
+                "subcomando", "comando", "arquivo", "recurso", "endpoint", "rota",
+                "módulo", "modulo", "serviço", "servico", "tabela", "diretório",
+                "diretorio", "pasta", "pacote", "ferramenta", "plugin", "biblioteca",
+                "skill", "agente", "mesmo", "mesma", "este", "esta", "esse", "essa",
+            }
+            for oos_line in oos_txt.splitlines():
+                for tm in re.finditer(r"`([a-z0-9_./-]{3,})`", oos_line):
+                    term = tm.group(1)
+                    if term not in rigid_txt:
+                        continue
+                    prefix = oos_line[: tm.start()]
+                    verb_matches = list(re.finditer(action_verb_pat, prefix))
+                    if not verb_matches:
+                        continue
+                    between = prefix[verb_matches[-1].end() :]
+                    between_tokens = [
+                        w for w in re.findall(r"[a-zà-ÿ0-9_-]+", between)
+                        if w not in qualifier_words and len(w) >= 3
+                    ]
+                    direct_resource_ban = len(between_tokens) == 0
+
+                    for rline in rigid_txt.splitlines():
+                        if term not in rline:
+                            continue
+                        term_pos = rline.find(term)
+                        r_clause = re.split(r"[;.]", rline[:term_pos])[-1]
+                        if re.search(
+                            r"\b(n[ãa]o|nunca|proibid\w*|evitar|vedad\w*|jamais|fora)\b|"
+                            r"\bsem\s+(?:usar\s+|executar\s+|rodar\s+|fazer\s+)?$",
+                            r_clause,
+                        ):
+                            continue
+                        if not re.search(action_verb_pat, r_clause):
+                            continue
+                        if direct_resource_ban:
+                            contradiction = True
+                            break
+                        if all(tok in rline for tok in between_tokens):
+                            contradiction = True
+                            break
+                    if contradiction:
+                        break
+                if contradiction:
+                    break
+        if not contradiction:
+            direct_pairs = (
+                (r"\b100%\s*stdlib\b|\bsem\s+depend[êe]ncias?\s+externas?\b", r"\b(pip\s+install|npm\s+install|adicionar\s+depend[êe]ncia\s+externa)\b"),
+                (r"\b100%\s*offline\b", r"\bobrigat[óo]ri[oa]\s+conex[ãa]o\s+online\b"),
+                (r"\bsomente\s+leitura\b|\bread-only\b", r"\b(gravar|escrever|deletar)\s+em\s+produ[çc][ãa]o\b"),
+            )
+            # Checa a ação positiva (pat_b) estritamente dentro de RIGID (ou fora de FORA DE ESCOPO) respeitando negação local
+            if rigid_section is not None:
+                positive_scope = rigid_section.lower()
+            else:
+                positive_scope = _strip_spec_section(
+                    raw,
+                    r"(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa|n[ãa]o\s+fazer|explicit\s+exclusions?)",
+                    r"(?:rigid|flexible|invariants?|clarifier)",
+                ).lower()
+
+            for pat_a, pat_b in direct_pairs:
+                if not re.search(pat_a, lower_in):
+                    continue
+                for line in positive_scope.splitlines():
+                    for match in re.finditer(pat_b, line):
+                        clause_prefix = re.split(r"[;.]", line[:match.start()])[-1]
+                        if not re.search(
+                            r"\b(n[ãa]o|nunca|proibid\w*|evitar|vedad\w*|jamais|nem)\b|"
+                            r"\bsem\s+(?:usar\s+|executar\s+|rodar\s+|fazer\s+)?$",
+                            clause_prefix,
+                        ):
+                            contradiction = True
+                            break
+                    if contradiction:
+                        break
+                if contradiction:
+                    break
+        return (0.91, 0.88) if contradiction else (0.04, 0.91)
 
     # 3. Stop Guard Checks
     if q_id == "has_result_verdict":
@@ -551,17 +930,125 @@ def _eval_fallback_choice(
             "clearer-test": ("teste", "testar", "suíte", "pytest", "unittest", "coverage"),
             "clearer-map": ("mapear", "arquitetura", "entender", "explorar", "analise", "análise"),
             "learned-lesson": ("lição", "lesson", "memória", "aprendemos"),
+            "clearer-grill": ("grill", "entrevist", "alinhar requisitos", "especificar", "especificação", "especificacao", "clarificar", "design tree", "requisitos ambíguos", "requisitos ambiguos"),
             "clearer-feature": ("implementar", "criar", "nova", "adicionar", "feature"),
         }
         scores: Dict[str, float] = {k: 0.02 for k in options}
+        max_hits = 0
         for sk, kws in skill_keywords.items():
             if sk in scores:
                 hits = sum(1 for kw in kws if kw in lower_in)
+                if hits > max_hits:
+                    max_hits = hits
                 scores[sk] += hits * 0.35
         total = sum(scores.values()) or 1.0
         probs = {k: round(v / total, 4) for k, v in scores.items()}
         best = max(probs, key=lambda k: probs[k])
-        return best, probs, 0.88
+        conf = 0.88 if max_hits > 0 else 0.78
+        return best, probs, conf
+
+    # Caso 3.1: Router `ambiguity_complexity`
+    if q_id == "ambiguity_complexity":
+        has_question_or_choice = ("?" in raw) or bool(
+            re.search(
+                r"\b(ou|vs|versus|qual|quais|escolher|decidir|definir|alinhar|entrevist\w*|grill|especificar|planejar|op[çc][õo]es)\b",
+                lower_in,
+            )
+        )
+        has_arch_signal = bool(
+            re.search(
+                r"\b(arquitet\w*|schema|migra[çc]\w*|auth\w*|autentica\w*|multi-tenant|invariante\w*|"
+                r"contrato\s+p[úu]blico|trade-off|design\s+tree|seguran[çc]a|banco\s+de\s+dados|database|"
+                r"alta\s+complexidade|clearer-grill|entrevist\w*)\b",
+                lower_in,
+            )
+        )
+        has_param_signal = bool(
+            re.search(
+                r"\b(timeout|limite|default|padr[ãa]o|flag|par[âa]metr\w*|porta|label|cor|"
+                r"nome\s+do\s+campo|tamanho|intervalo|teto|retries)\b",
+                lower_in,
+            )
+        )
+        if has_question_or_choice and has_arch_signal:
+            probs = {"NONE": 0.03, "LOW_PARAMETRIC": 0.05, "MEDIUM_BRANCH": 0.14, "HIGH_ARCHITECTURAL": 0.78}
+            return "HIGH_ARCHITECTURAL", probs, 0.86
+        if has_question_or_choice and has_param_signal:
+            probs = {"NONE": 0.10, "LOW_PARAMETRIC": 0.76, "MEDIUM_BRANCH": 0.10, "HIGH_ARCHITECTURAL": 0.04}
+            return "LOW_PARAMETRIC", probs, 0.84
+        if has_question_or_choice or len(raw.strip()) < 15:
+            probs = {"NONE": 0.08, "LOW_PARAMETRIC": 0.16, "MEDIUM_BRANCH": 0.68, "HIGH_ARCHITECTURAL": 0.08}
+            conf = 0.72 if len(raw.strip()) < 25 else 0.84
+            return "MEDIUM_BRANCH", probs, conf
+        probs = {"NONE": 0.88, "LOW_PARAMETRIC": 0.08, "MEDIUM_BRANCH": 0.03, "HIGH_ARCHITECTURAL": 0.01}
+        return "NONE", probs, 0.89
+
+    # Caso 3.2: Router `external_research_tier`
+    if q_id == "external_research_tier":
+        browser_markers = (
+            "browser",
+            "navegador",
+            "playwright",
+            "devtools",
+            "chrome",
+            "login",
+            "página web",
+            "pagina web",
+            "interface web",
+            "layout",
+            "screenshot",
+            "renderiza",
+            "clicar",
+            "formulário web",
+            "formulario web",
+            "localhost:",
+        )
+        if any(m in lower_in for m in browser_markers) or re.search(r"\b(ui|dom|spa|webview)\b", lower_in):
+            probs = {"LOCAL_ONLY": 0.02, "NATIVE_FREE": 0.05, "DEEP_EXTERNAL": 0.03, "BROWSER_UI": 0.90}
+            return "BROWSER_UI", probs, 0.90
+
+        deep_markers = (
+            "firecrawl",
+            "crawl",
+            "scraping",
+            "scrape",
+            "pesquisa profunda",
+            "deep research",
+            "comparativo de mercado",
+            "benchmark externo",
+            "mapear site",
+            "extrair múltiplas páginas",
+            "extrair multiplas paginas",
+            "auditar site",
+        )
+        if any(m in lower_in for m in deep_markers):
+            uncertain = ("?" in raw) or any(u in lower_in for u in ("talvez", "verificar se", "se necessário", "se necessario"))
+            conf = 0.68 if uncertain else 0.86
+            probs = {"LOCAL_ONLY": 0.04, "NATIVE_FREE": 0.14, "DEEP_EXTERNAL": 0.78, "BROWSER_UI": 0.04}
+            return "DEEP_EXTERNAL", probs, conf
+
+        free_markers = (
+            "documentação oficial",
+            "documentacao oficial",
+            "docs oficiais",
+            "upstream",
+            "rfc",
+            "release notes",
+            "changelog externo",
+            "context7",
+            "search_web",
+            "pesquisar na web",
+            "buscar na web",
+            "versão mais recente",
+            "versao mais recente",
+            "api oficial",
+        )
+        if any(m in lower_in for m in free_markers):
+            probs = {"LOCAL_ONLY": 0.08, "NATIVE_FREE": 0.82, "DEEP_EXTERNAL": 0.07, "BROWSER_UI": 0.03}
+            return "NATIVE_FREE", probs, 0.88
+
+        probs = {"LOCAL_ONLY": 0.91, "NATIVE_FREE": 0.06, "DEEP_EXTERNAL": 0.02, "BROWSER_UI": 0.01}
+        return "LOCAL_ONLY", probs, 0.91
 
     # Caso 4: Ponytail `verification_layer`
     if q_id == "verification_layer":
@@ -947,7 +1434,10 @@ def run_route(
     transport: Optional[TransportFn] = None,
     telemetry_path: Optional[Path] = DEFAULT_TELEMETRY_PATH,
 ) -> Dict[str, Any]:
-    """Classifica Risk Dial, Skill Alvo e Ambiguidade de Negócio em 1 passe."""
+    """
+    Classifica Risk Dial, Skill Alvo, Ambiguidade, Invariantes de Domínio e Camada
+    de Pesquisa Externa em passe único, calculando `grill_mode` e granularidade em Python puro.
+    """
     eval_res = evaluate_decisions(
         prompt_text,
         ROUTER_QUESTIONS,
@@ -960,16 +1450,111 @@ def run_route(
     risk_ans = ans.get("risk_dial", {})
     skill_ans = ans.get("target_skill", {})
     amb_ans = ans.get("has_business_ambiguity", {})
+    amb_comp_ans = ans.get("ambiguity_complexity", {})
+    inv_ans = ans.get("needs_domain_invariants", {})
+    research_ans = ans.get("external_research_tier", {})
 
     risk_choice = risk_ans.get("choice", "MEDIUM")
     if float(risk_ans.get("confidence", 0.0)) < MIN_CONFIDENCE_THRESHOLD and risk_choice == "LOW":
         risk_choice = "MEDIUM"
 
+    recommended_skill = skill_ans.get("choice", "clearer-feature")
+    requires_clarification = float(amb_ans.get("noul", 0.0)) >= NOUL_POSITIVE_THRESHOLD
+    ambiguity_complexity = amb_comp_ans.get("choice", "NONE")
+    min_confidence = float(eval_res.get("min_confidence", 0.0))
+
+    if (
+        risk_choice == "HIGH"
+        or recommended_skill == "clearer-grill"
+        or ambiguity_complexity == "HIGH_ARCHITECTURAL"
+    ):
+        grill_mode = "FULL"
+    elif (
+        min_confidence < MIN_CONFIDENCE_THRESHOLD
+        or (
+            risk_choice == "MEDIUM"
+            and (requires_clarification or ambiguity_complexity == "MEDIUM_BRANCH")
+        )
+        or (ambiguity_complexity == "LOW_PARAMETRIC" and requires_clarification)
+    ):
+        grill_mode = "LIGHT"
+    else:
+        grill_mode = "SKIP"
+
+    if grill_mode == "SKIP":
+        recommended_granularity = "NONE"
+    elif grill_mode == "FULL" or min_confidence < MIN_CONFIDENCE_THRESHOLD:
+        recommended_granularity = "ATOMIC_1"
+    elif ambiguity_complexity == "MEDIUM_BRANCH":
+        recommended_granularity = "ORTHOGONAL_2"
+    elif ambiguity_complexity == "LOW_PARAMETRIC":
+        recommended_granularity = "PARAMETRIC_3"
+    else:
+        recommended_granularity = "ATOMIC_1"
+
+    activate_domain_invariants = float(inv_ans.get("noul", 0.0)) >= NOUL_POSITIVE_THRESHOLD
+    recommended_research_tier = research_ans.get("choice", "LOCAL_ONLY")
+    confirm_before_external_spend = (
+        recommended_research_tier == "DEEP_EXTERNAL"
+        and float(research_ans.get("confidence", 0.0)) < MIN_CONFIDENCE_THRESHOLD
+    )
+
     return {
         **eval_res,
         "recommended_risk_dial": risk_choice,
-        "recommended_skill": skill_ans.get("choice", "clearer-feature"),
-        "requires_clarification": float(amb_ans.get("noul", 0.0)) >= NOUL_POSITIVE_THRESHOLD,
+        "recommended_skill": recommended_skill,
+        "requires_clarification": requires_clarification,
+        "ambiguity_complexity": ambiguity_complexity,
+        "grill_mode": grill_mode,
+        "recommended_granularity": recommended_granularity,
+        "activate_domain_invariants": activate_domain_invariants,
+        "recommended_research_tier": recommended_research_tier,
+        "confirm_before_external_spend": confirm_before_external_spend,
+    }
+
+
+def run_grill_check(
+    spec_text: str,
+    *,
+    api_key: Optional[str] = None,
+    transport: Optional[TransportFn] = None,
+    telemetry_path: Optional[Path] = DEFAULT_TELEMETRY_PATH,
+) -> Dict[str, Any]:
+    """
+    Avalia prontidão determinística de um rascunho de spec (5 checks atômicos noul).
+    Aplica Invariante 7: qualquer pergunta com confidence < 0.75 bloqueia `spec_ready`.
+    """
+    eval_res = evaluate_decisions(
+        spec_text,
+        GRILL_CHECK_QUESTIONS,
+        api_key=api_key,
+        transport=transport,
+        telemetry_path=telemetry_path,
+        subcommand_label="grill-check",
+    )
+    ans = eval_res["answers"]
+    blocking_defects: List[str] = []
+    low_confidence_flags: List[str] = []
+
+    for key in GRILL_CHECK_QUESTIONS:
+        q_ans = ans.get(key, {})
+        noul_val = float(q_ans.get("noul", 0.0))
+        conf_val = float(q_ans.get("confidence", 0.0))
+
+        if key in GRILL_DEFECT_POSITIVE_KEYS and noul_val >= NOUL_POSITIVE_THRESHOLD:
+            blocking_defects.append(key)
+        elif key in GRILL_REQUIRED_PRESENT_KEYS and noul_val < NOUL_POSITIVE_THRESHOLD:
+            blocking_defects.append(key)
+
+        if conf_val < MIN_CONFIDENCE_THRESHOLD:
+            low_confidence_flags.append(key)
+
+    spec_ready = len(blocking_defects) == 0 and len(low_confidence_flags) == 0
+    return {
+        **eval_res,
+        "spec_ready": spec_ready,
+        "blocking_defects": blocking_defects,
+        "low_confidence_flags": low_confidence_flags,
     }
 
 
@@ -1114,6 +1699,17 @@ HUMAN_LABELS_PT: Dict[str, str] = {
     "violates_minimal_blast_radius": "Viola Blast Radius Mínimo (Ruído/Fora de Escopo)",
     "introduces_or_modifies_lookups": "Altera Catálogo Fixo / Enum / Lookup",
     "blast_radius_severity": "Severidade Estrutural do Diff (Score)",
+    "risk_dial": "Nível de Risco (Risk Dial)",
+    "target_skill": "Skill Especializada Alvo",
+    "has_business_ambiguity": "Possui Ambiguidade de Negócio / Arquitetura",
+    "ambiguity_complexity": "Complexidade da Ambiguidade",
+    "needs_domain_invariants": "Exige Invariantes de Domínio (Stateful/Crítico)",
+    "external_research_tier": "Camada Mínima de Pesquisa Externa",
+    "has_unresolved_ambiguity": "Possui Ambiguidade / [NEEDS CLARIFICATION] em Aberto",
+    "has_explicit_out_of_scope": "Define Explicitamente FORA DE ESCOPO",
+    "has_verifiable_rigid_criteria": "Define Critérios RIGID Verificáveis",
+    "mixes_implementation_into_rigid": "Mistura Detalhes Internos em RIGID",
+    "has_internal_contradiction": "Possui Contradição Interna Entre Seções",
     "violates_yagni_speculative_abstraction": "Viola YAGNI (Abstração Especulativa)",
     "adds_avoidable_external_dependency": "Adiciona Dependência Externa Evitável",
     "missing_trigger_on_deliberate_shortcut": "Atalho/TODO Sem Gatilho Numérico (`shortcut:`)",
@@ -1162,7 +1758,12 @@ def format_human_pt(subcmd: str, data: Dict[str, Any]) -> str:
             prob = float(ans["noul"]) * 100.0
             conf = float(ans.get("confidence", 0.0)) * 100.0
             is_yes = float(ans["noul"]) >= NOUL_POSITIVE_THRESHOLD
-            icon = "🚨 SIM" if (is_yes and q_key in CRITICAL_DIFF_KEYS) else ("⚠️  SIM" if is_yes else "✅ NÃO")
+            if q_key in GRILL_REQUIRED_PRESENT_KEYS:
+                icon = "✅ SIM" if is_yes else "🚨 NÃO"
+            elif q_key in CRITICAL_DIFF_KEYS or q_key in GRILL_DEFECT_POSITIVE_KEYS:
+                icon = "🚨 SIM" if is_yes else "✅ NÃO"
+            else:
+                icon = "⚠️  SIM" if is_yes else "✅ NÃO"
             lines.append(f"  {icon} ({prob:5.1f}% prob | {conf:4.1f}% conf) -> {label}")
         elif "choice" in ans:
             ch = ans["choice"]
@@ -1194,6 +1795,22 @@ def format_human_pt(subcmd: str, data: Dict[str, Any]) -> str:
             f"Risk Dial = {data.get('recommended_risk_dial')} | "
             f"Pedir Clarificação Humana = {'SIM' if data.get('requires_clarification') else 'NÃO'}"
         )
+        lines.append(
+            f"👉 GRILL & GRANULAR. : Modo = {data.get('grill_mode')} | "
+            f"Granularidade = {data.get('recommended_granularity')} | "
+            f"Invariantes de Domínio = {'SIM' if data.get('activate_domain_invariants') else 'NÃO'}"
+        )
+        lines.append(
+            f"👉 PESQUISA EXTERNA  : Camada = {data.get('recommended_research_tier')} | "
+            f"Confirmar Antes de Gastar = {'SIM' if data.get('confirm_before_external_spend') else 'NÃO'}"
+        )
+    elif subcmd == "grill-check":
+        ready = data.get("spec_ready")
+        defects = ", ".join(data.get("blocking_defects", [])) or "Nenhum"
+        low_conf = ", ".join(data.get("low_confidence_flags", [])) or "Nenhuma"
+        lines.append(f"👉 PRONTIDÃO DA SPEC : {'✅ PRONTA (SPEC_READY)' if ready else '⛔ BLOQUEADA (NECESSITA REFINO)'}")
+        lines.append(f"👉 DEFEITOS BLOQ.    : {defects}")
+        lines.append(f"👉 INCERTEZA (<0.75) : {low_conf}")
     elif subcmd == "claim-audit":
         lines.append(f"👉 VEREDITO AUDITORIA: {data.get('audit_verdict')}")
         for c in data.get("claims", []):
@@ -1237,8 +1854,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_claim = sub.add_parser("claim-audit", help="Audita pares CLAIM <-> PROOF física e semanticamente")
     p_claim.add_argument("--claim", nargs=2, action="append", metavar=("TEXTO", "PROVA"), required=True)
 
-    p_route = sub.add_parser("route", help="Roteia intenção do desenvolvedor (Risk Dial + Skill + Ambiguidade)")
+    p_route = sub.add_parser("route", help="Roteia intenção do desenvolvedor (Risk Dial + Skill + Grill + Pesquisa)")
     p_route.add_argument("--prompt", type=str, required=True)
+
+    p_grill = sub.add_parser("grill-check", help="Valida prontidão determinística de um rascunho de spec (5 checks atômicos)")
+    grill_src = p_grill.add_mutually_exclusive_group(required=True)
+    grill_src.add_argument("--spec-file", type=str, default=None, help="Arquivo Markdown contendo o rascunho de spec")
+    grill_src.add_argument("--text", type=str, default=None, help="Texto inline do rascunho de spec")
 
     p_stop = sub.add_parser("stop-check", help="Verifica presença semântica dos 4 pilares do Response Contract")
     p_stop.add_argument("--text", type=str, required=True)
@@ -1273,6 +1895,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         out = run_route(args.prompt)
         _emit_output("route", out, human_flag)
         return 0
+
+    if args.subcmd == "grill-check":
+        if args.spec_file:
+            spec_path = Path(args.spec_file)
+            if not spec_path.is_file():
+                print(f"Erro: arquivo de spec não encontrado: {args.spec_file}", file=sys.stderr)
+                return 2
+            spec_text = spec_path.read_text(encoding="utf-8", errors="replace")
+        else:
+            spec_text = args.text or ""
+        out = run_grill_check(spec_text)
+        _emit_output("grill-check", out, human_flag)
+        return 0 if out["spec_ready"] else 1
 
     if args.subcmd == "stop-check":
         out = run_stop_check(args.text)
