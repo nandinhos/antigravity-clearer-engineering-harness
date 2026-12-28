@@ -455,6 +455,60 @@ def _deterministic_fallback_evaluator(
     return {"model": f"{model_name}-offline-fallback", "answers": answers}
 
 
+def _extract_spec_section(raw: str, section: str) -> Optional[str]:
+    """
+    Extrai o conteúdo de uma seção de spec (`rigid` ou `out_of_scope`), suportando
+    tanto headings Markdown (`#{1,4} ...`) quanto itens em lista/negrito (`- **RIGID**: ...`).
+    Retorna `None` se a seção não existir explicitamente; pode retornar string vazia se a seção estiver vazia.
+    """
+    if section == "rigid":
+        heading_pat = (
+            r"(?:^|\n)#{1,4}\s*[^\n]*(?:\brigid\b|crit[ée]rios?\s+de\s+aceite|"
+            r"requisitos?\s+verific[áa]veis?|done\s+criteria)[^\n]*(.*?)(?=\n#{1,4}\s|\Z)"
+        )
+        bold_pat = (
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|crit[ée]rios?\s+de\s+aceite|"
+            r"requisitos?\s+verific[áa]veis?|done\s+criteria)`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`?\*\*|`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"invariants?|clarifier)`)|\n#{1,4}\s|\Z)"
+        )
+    elif section == "out_of_scope":
+        heading_pat = (
+            r"(?:^|\n)#{1,4}\s*[^\n]*(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"whitelist\s+negativa)[^\n]*(.*?)(?=\n#{1,4}\s|\Z)"
+        )
+        bold_pat = (
+            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|"
+            r"whitelist\s+negativa)`?\*\*|`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
+            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|flexible|invariants?|clarifier)`?\*\*|"
+            r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,4}\s|\Z)"
+        )
+    else:
+        return None
+
+    m = re.search(heading_pat, raw, re.I | re.S) or re.search(bold_pat, raw, re.I | re.S)
+    return m.group(1) if m else None
+
+
+def _strip_spec_section(raw: str, section_pat: str, stop_pat: str) -> str:
+    """Remove blocos de uma seção específica (heading e lista/negrito) de um rascunho de spec."""
+    cleaned = re.sub(
+        rf"(?:^|\n)#{1,4}\s*[^\n]*{section_pat}[^\n]*.*?(?=\n#{1,4}\s|\Z)",
+        "\n",
+        raw,
+        flags=re.I | re.S,
+    )
+    cleaned = re.sub(
+        rf"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?{section_pat}`?\*\*|`{section_pat}`)\s*:?[^\n]*.*?"
+        rf"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?{stop_pat}`?\*\*|`{stop_pat}`)|\n#{1,4}\s|\Z)",
+        "\n",
+        cleaned,
+        flags=re.I | re.S,
+    )
+    return cleaned
+
+
 def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, float]:
     # 1. Diff Atomic Checks
     if q_id == "modifies_security_or_auth":
@@ -571,53 +625,33 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
         return (0.94, 0.92) if ok else (0.04, 0.91)
 
     if q_id == "has_verifiable_rigid_criteria":
-        has_rigid_header = bool(
-            re.search(r"(\brigid\b|crit[ée]rios?\s+de\s+aceite|requisitos?\s+verific[áa]veis?|done\s+criteria)", lower_in)
-        )
+        rigid_section = _extract_spec_section(raw, "rigid")
+        if rigid_section is None:
+            has_rigid_header = bool(
+                re.search(
+                    r"(\brigid\b|crit[ée]rios?\s+de\s+aceite|requisitos?\s+verific[áa]veis?|done\s+criteria)",
+                    lower_in,
+                )
+            )
+            return (0.45, 0.80) if has_rigid_header else (0.05, 0.90)
         has_verifiable_signal = bool(
             re.search(
                 r"(- \[[ xX]\]|\brf-\d+|\bexit\s+(?:code\s*)?[01]\b|<=|>=|==|schema|json|endpoint|retorna|retornar|pass\s+\d+/\d+)",
-                lower_in,
+                rigid_section.lower(),
             )
         )
-        if has_rigid_header and has_verifiable_signal:
-            return 0.93, 0.91
-        if has_rigid_header:
-            return 0.45, 0.80
-        return 0.05, 0.90
+        return (0.93, 0.91) if has_verifiable_signal else (0.45, 0.80)
 
     if q_id == "mixes_implementation_into_rigid":
-        rigid_heading = re.search(
-            r"(?:^|\n)#{1,4}\s*[^\n]*\brigid\b[^\n]*\n(.*?)(?=\n#{1,4}\s|\Z)",
-            raw,
-            re.I | re.S,
-        )
-        rigid_bold = re.search(
-            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?rigid`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
-            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`?\*\*|"
-            r"`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
-            raw,
-            re.I | re.S,
-        )
-        if rigid_heading:
-            rigid_block = rigid_heading.group(1).lower()
-        elif rigid_bold:
-            rigid_block = rigid_bold.group(1).lower()
+        rigid_section = _extract_spec_section(raw, "rigid")
+        if rigid_section is not None:
+            rigid_block = rigid_section.lower()
         else:
             # Sem marcador RIGID explícito: remove blocos FLEXIBLE antes de inspecionar
-            without_flex = re.sub(
-                r"(?:^|\n)#{1,4}\s*[^\n]*\bflexible\b[^\n]*\n.*?(?=\n#{1,4}\s|\Z)",
-                "\n",
+            without_flex = _strip_spec_section(
                 raw,
-                flags=re.I | re.S,
-            )
-            without_flex = re.sub(
-                r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?flexible`?\*\*|`flexible`)\s*:?[^\n]*.*?"
-                r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`?\*\*|"
-                r"`(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
-                "\n",
-                without_flex,
-                flags=re.I | re.S,
+                r"\bflexible\b",
+                r"(?:rigid|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)",
             )
             rigid_block = without_flex.lower()
         impl_leak = bool(
@@ -630,33 +664,12 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
         return (0.89, 0.87) if impl_leak else (0.05, 0.90)
 
     if q_id == "has_internal_contradiction":
-        rigid_match = re.search(
-            r"(?:^|\n)#{1,4}\s*[^\n]*\brigid\b[^\n]*\n(.*?)(?=\n#{1,4}\s|\Z)",
-            raw,
-            re.I | re.S,
-        ) or re.search(
-            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?rigid`?\*\*|`rigid`)\s*:?([^\n]*.*?)"
-            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`?\*\*|"
-            r"`(?:flexible|fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
-            raw,
-            re.I | re.S,
-        )
-        oos_match = re.search(
-            r"(?:^|\n)#{1,4}\s*[^\n]*(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)[^\n]*\n(.*?)(?=\n#{1,4}\s|\Z)",
-            raw,
-            re.I | re.S,
-        ) or re.search(
-            r"(?:^|\n)[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`?\*\*|"
-            r"`(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope)`)\s*:?([^\n]*.*?)"
-            r"(?=\n[ \t]*(?:[-*]\s*)?(?:\*\*`?(?:rigid|flexible|invariants?|clarifier)`?\*\*|"
-            r"`(?:rigid|flexible|invariants?|clarifier)`)|\n#{1,4}\s|\Z)",
-            raw,
-            re.I | re.S,
-        )
+        rigid_section = _extract_spec_section(raw, "rigid")
+        oos_section = _extract_spec_section(raw, "out_of_scope")
         contradiction = False
-        if rigid_match and oos_match:
-            rigid_txt = rigid_match.group(1).lower()
-            oos_txt = oos_match.group(1).lower()
+        if rigid_section is not None and oos_section is not None:
+            rigid_txt = rigid_section.lower()
+            oos_txt = oos_section.lower()
             oos_code_terms = set(re.findall(r"`([a-z0-9_./-]{3,})`", oos_txt))
             for term in oos_code_terms:
                 if term in rigid_txt:
@@ -672,9 +685,32 @@ def _eval_fallback_noul(q_id: str, raw: str, lower_in: str) -> Tuple[float, floa
                 (r"\b100%\s*offline\b", r"\bobrigat[óo]ri[oa]\s+conex[ãa]o\s+online\b"),
                 (r"\bsomente\s+leitura\b|\bread-only\b", r"\b(gravar|escrever|deletar)\s+em\s+produ[çc][ãa]o\b"),
             )
+            # Checa a ação positiva (pat_b) estritamente dentro de RIGID (ou fora de FORA DE ESCOPO) respeitando negação local
+            if rigid_section is not None:
+                positive_scope = rigid_section.lower()
+            else:
+                positive_scope = _strip_spec_section(
+                    raw,
+                    r"(?:fora\s+de\s+escopo|out[\s_-]+of[\s_-]+scope|whitelist\s+negativa)",
+                    r"(?:rigid|flexible|invariants?|clarifier)",
+                ).lower()
+
             for pat_a, pat_b in direct_pairs:
-                if re.search(pat_a, lower_in) and re.search(pat_b, lower_in):
-                    contradiction = True
+                if not re.search(pat_a, lower_in):
+                    continue
+                for line in positive_scope.splitlines():
+                    for match in re.finditer(pat_b, line):
+                        clause_prefix = re.split(r"[;.]", line[:match.start()])[-1]
+                        if not re.search(
+                            r"\b(n[ãa]o|nunca|proibid\w*|evitar|vedad\w*|jamais|nem)\b|"
+                            r"\bsem\s+(?:usar\s+|executar\s+|rodar\s+|fazer\s+)?$",
+                            clause_prefix,
+                        ):
+                            contradiction = True
+                            break
+                    if contradiction:
+                        break
+                if contradiction:
                     break
         return (0.91, 0.88) if contradiction else (0.04, 0.91)
 

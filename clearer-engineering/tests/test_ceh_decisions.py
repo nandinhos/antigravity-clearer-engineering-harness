@@ -621,6 +621,77 @@ class TestCehDecisionsEngine(unittest.TestCase):
         self.assertFalse(res_bad["spec_ready"])
         self.assertIn("mixes_implementation_into_rigid", res_bad["blocking_defects"])
 
+    def test_grill_check_empty_rigid_ignores_verifiable_signal_in_flexible(self) -> None:
+        """
+        DADO um spec com seção RIGID vazia (heading ou lista em negrito) e termos verificáveis
+        como JSON/endpoint/exit 0 presentes apenas em FLEXIBLE
+        QUANDO run_grill_check avalia has_verifiable_rigid_criteria
+        ENTÃO has_verifiable_rigid_criteria falha (< 0.70) e spec_ready é False.
+        """
+        spec_empty_heading = (
+            "### RIGID\n\n"
+            "### FLEXIBLE\n"
+            "- Pode serializar em JSON ou ajustar endpoint com exit 0 interno.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não alterar banco de dados.\n"
+        )
+        res_h = cd.run_grill_check(spec_empty_heading, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_h["answers"]["has_verifiable_rigid_criteria"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_h["spec_ready"])
+        self.assertIn("has_verifiable_rigid_criteria", res_h["blocking_defects"])
+
+        spec_empty_bold = (
+            "## Contrato Congelado\n"
+            "- **RIGID**:\n"
+            "- **FLEXIBLE**: retornar JSON e endpoint com exit 0\n"
+            "- **FORA DE ESCOPO**: Não alterar banco.\n"
+        )
+        res_b = cd.run_grill_check(spec_empty_bold, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_b["answers"]["has_verifiable_rigid_criteria"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_b["spec_ready"])
+        self.assertIn("has_verifiable_rigid_criteria", res_b["blocking_defects"])
+
+    def test_grill_check_direct_pair_respects_out_of_scope_negation(self) -> None:
+        """
+        DADO um spec onde RIGID exige 'sem dependências externas' e FORA DE ESCOPO reforça
+        'Não executar pip install nem adicionar dependência externa' (concordância)
+        QUANDO comparado a um spec cujo RIGID exige ambos ('sem dependências externas' + 'pip install')
+        ENTÃO o primeiro passa (spec_ready=True, sem contradição) e o segundo acusa has_internal_contradiction.
+        """
+        spec_consistent = (
+            "## Contrato Congelado\n"
+            "- **RIGID**: CLI retorna exit 0, sem dependências externas\n"
+            "- **FORA DE ESCOPO**: Não executar pip install nem adicionar dependência externa\n"
+        )
+        res_ok = cd.run_grill_check(spec_consistent, api_key="", telemetry_path=self.telemetry_file)
+        self.assertLess(
+            float(res_ok["answers"]["has_internal_contradiction"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertTrue(res_ok["spec_ready"])
+        self.assertEqual(res_ok["blocking_defects"], [])
+
+        spec_contradictory = (
+            "### RIGID\n"
+            "- [ ] CLI retorna exit 0, sem dependências externas.\n"
+            "- [ ] Executar pip install requests para autenticação.\n\n"
+            "### FORA DE ESCOPO\n"
+            "- Não alterar banco de dados.\n"
+        )
+        res_bad = cd.run_grill_check(spec_contradictory, api_key="", telemetry_path=self.telemetry_file)
+        self.assertGreaterEqual(
+            float(res_bad["answers"]["has_internal_contradiction"]["noul"]),
+            cd.NOUL_POSITIVE_THRESHOLD,
+        )
+        self.assertFalse(res_bad["spec_ready"])
+        self.assertIn("has_internal_contradiction", res_bad["blocking_defects"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
