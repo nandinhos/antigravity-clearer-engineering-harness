@@ -7,18 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- **Enxugamento das Regras `always_on` (`clearer-engineering/rules/`)**:
-  - `AGENTS.md` reduzido de `12.092` bytes para `4.478` bytes (`trigger: always_on`, prefixo estático para Prompt Caching), preservando 100% das salvaguardas (Safety Gate `DEV`/`HOMOLOGACAO`/`PRODUCAO`, Pre-Push CI Gate, protocolo CLEARER, Zero-Decision Rule, Goldfish Isolation, `OBSERVED`/`INFERRED`/`UNKNOWN`, `ceh-decide`/`diff-audit.sh`, Escada Ponytail v5, `chmod 0600`, bloqueio de `\n` literal e Ponytail UX).
-  - As 6 políticas satélites (`coding-policy.md`, `core-engineering.md`, `evidence-policy.md`, `git-safety.md`, `security-policy.md`, `testing-policy.md`) migradas de `always_on` para `trigger: model_decision` (`7.520` $\to$ `4.071` bytes somados).
+## [2.5.0] - 2026-12-30
 
 ### Added
+- **Hook `SessionStart` read-only & detector de rules `>24.000 B` (`scripts/ceh-session-snapshot.py`, `hooks.json` — PR #51 / Onda 8)**:
+  - Novo hook `ceh-session-snapshot` (`timeout: 5s`, `<= 1.500 B` UTF-8, circuit-breaker `250 ms`, fail-open `{}`) reutilizando `ceh_core.environment.detect_environment`, com `HARDENED_GIT_BASE_ARGS` contida localmente no script, skip-list para subagentes/`$HOME`/`/`/`/tmp`/`~/.gemini`, layout nível 1–2 e leitura segura de manifestos (`package.json`, `composer.json`, `Makefile`, `pyproject.toml`).
+  - Função reutilizável `detect_oversized_rules()` / CLI `--check-rules` (`os.lstat`, nunca segue symlinks), integrada como `[WARN]` não-bloqueante (exit `0`) em `scripts/ceh-doctor.sh` (`run_self_check`) e `scripts/preflight.sh`.
+- **Filtro de saída `Head-Tail` + `water-filling` + spill seguro + `error-hydrate ±2` (`scripts/ceh_output_filter.py` — PR #51 / Onda 8)**:
+  - Truncamento UTF-8 em fronteira de codepoint (`DEFAULT_INLINE_MAX_BYTES = 8_800`, `CEH_NO_TRUNCATE`, `CEH_SPILL`, `CEH_CACHE_DIR`), spill em `cache/spills/` com `O_NOFOLLOW`, `0o600`, teto `2 MiB`, TTL `24h` e rotação FIFO (`20` arquivos).
+  - Hidratação de contexto `±2 linhas` (`hydrate_error_context`) com blocklist estrita de arquivos sensíveis (`.env*`, `.npmrc`, `.netrc`, `id_rsa*`, `id_ed25519*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`), binários e paths/symlinks fora de `cwd`, sem duplicar code frames já presentes.
+  - Integrado ao stdout inline de `scripts/test-runner.sh` (`194` linhas, dentro do teto `200` do `doc-audit.py`) mantendo fallback `cat` e preservando `.ceh/last-ci-run.log` bruto integral byte a byte.
+- **Benchmark offline read-only de `transcript.jsonl` (`scripts/ceh_bench.py`, alias `ceh-bench` — PR #51 / Onda 8)**:
+  - Subcomandos `analyze` e `compare` (`--json`, `--local`, `--recent`, `--since`) expondo métricas agregadas (`sessions`, `turns`, `tool_calls`, `duplicate_reads`, `gaps_over_60s`, `output_spill_mentions`, `sse_network_errors`, `cache_hit_rate`, `total_output_bytes`, `skipped_lines`) sem exibir prompts ou segredos.
+  - Alias `ceh-bench` registrado em `config/aliases.sh` com paridade estrita verificada contra `scripts/ceh-help.sh`.
+- **Skill nativa `clearer-grill` & evolução de `ceh-decide` (`skills/clearer-grill/SKILL.md`, `scripts/ceh_decisions.py` — PR #50 / Onda 7)**:
+  - Nova skill de entrevista adaptativa e especificação verificável (`docs/specs/<YYYY-MM-DD>-<slug>.md`) integrada ao roteamento de `skills/clearer/SKILL.md` e ao passo `REQUIREMENTS` de `skills/clearer-feature/SKILL.md`.
+  - Evolução de `ceh_decisions.py route` (`ambiguity_complexity`, `needs_domain_invariants`, `external_research_tier`, `grill_mode`, `recommended_granularity`, `activate_domain_invariants`, `recommended_research_tier`, `confirm_before_external_spend`, escalada de baixa confiança mesmo em `LOW`) e novo subcomando `grill-check` com 5 checks `noul` e restrição estrita de escopo `RIGID` vs `FLEXIBLE`.
+- **Cobertura BDD ampliada (`87/87` no tier `--full`)**:
+  - Novos testes `tests/test_session_snapshot.py` (`6/6`), `tests/test_output_filter.py` (`7/7`) e `tests/test_ceh_bench.py` (`3/3`) registrados em `tests/run-all-tests.sh` e contagem sincronizada (`87/87`) em `docs/plano-validacao-revisao-conselho-seniors.md`.
+
+### Changed
+- **`scripts/test-runner.sh` (`CI=1` padrão transparente — PR #51 / Onda 8)**:
+  - Aplica `CI=1` por padrão somente quando `${CI+x}` estiver indefinido e `CEH_KEEP_ENV_CI != 1`, imprimindo `[CEH INFO]` explícito; preserva integralmente qualquer `CI` definido (`""`, `0`, `false`, `1`).
+- **`rules/AGENTS.md` (`+321 B`, total `4.799 B` — PR #51 / Onda 8)**:
+  - Adicionadas regras concisas de higiene de imagens (`>150k` tokens), higiene de Prompt Cache e reúso do snapshot `SessionStart`, preservando `trigger: always_on` e `Ponytail UX`.
+
+## [2.4.0] - 2026-12-24
+
+### Added
+- **Roteamento explícito e sandbox nos 6 subagentes CEH (`agents/*/agent.md` — `PROP-007` `PARTIAL_COMPOSE`)**:
+  - Definido `subagent: true`, `mainAgent: false` e `model` oficial (`flash` para `investigator`, `implementer` e `test-engineer`; `pro` para `architect`, `reviewer` e `evidence-auditor`).
+  - Aplicado `commandExecutionPolicy: sandbox` nos 3 subagentes com `run_command` (`test-engineer`, `reviewer` e `evidence-auditor`).
+  - Mantidos os nomes atuais de `tools:` intactos por retrocompatibilidade (conforme evidência do Gate 3 / `PROP-007`).
 - **Detecção Rasa de Projetos de Vídeo/Motion (`scripts/detect-project.sh` & `scripts/ceh-enable-video.sh`)**:
   - `detect-project.sh` agora detecta marcadores leves de vídeo (`composition.html`, `hyperframes.config.*`, `package.json` com `"hyperframes"`/`"remotion"`, pastas `renders/`/`footage/` e busca `-maxdepth 2` ignorando `node_modules`/`.git`/`vendor`/`.venv` por `*.blend`, `*.mp4`, `*.mov`), permanecendo silencioso em projetos sem vídeo.
   - Novo helper idempotente `scripts/ceh-enable-video.sh` para instalar localmente em `.agents/` a regra, skill e subagente de `documentary-collage-motion`, acompanhado da bateria `tests/test-video-detection.sh` (`5/5 PASS`).
 
-### Changed (System One)
+### Fixed
+- **Conformidade `agentskills.io` nas skills do Core (`clearer-bugfix` e `learned-lesson`)**:
+  - Migrado `version: 2.0.0` top-level para `metadata.version: "2.0.0"` em ambas as skills.
+  - Convertido `compatibility:` de lista para string em `learned-lesson/SKILL.md`.
+  - Estendido `_simple_yaml_parse` e `TestFrontmatterSchema` em `test_content_schema.py` para suportar mapeamentos aninhados, booleanos e bloquear regressões de schema.
+
+### Changed
+- **Enxugamento das Regras `always_on` (`clearer-engineering/rules/`)**:
+  - `AGENTS.md` reduzido de `12.092` bytes para `4.478` bytes (`trigger: always_on`, prefixo estático para Prompt Caching), preservando 100% das salvaguardas (Safety Gate `DEV`/`HOMOLOGACAO`/`PRODUCAO`, Pre-Push CI Gate, protocolo CLEARER, Zero-Decision Rule, Goldfish Isolation, `OBSERVED`/`INFERRED`/`UNKNOWN`, `ceh-decide`/`diff-audit.sh`, Escada Ponytail v5, `chmod 0600`, bloqueio de `\n` literal e Ponytail UX).
+  - As 6 políticas satélites (`coding-policy.md`, `core-engineering.md`, `evidence-policy.md`, `git-safety.md`, `security-policy.md`, `testing-policy.md`) migradas de `always_on` para `trigger: model_decision` (`7.520` $\to$ `4.071` bytes somados).
 - **Motor System One (`scripts/ceh_decisions.py` — PR #43/#45):** modelo padrão atualizado de `gemini-decision-1` para `gemini-decision-2`, com override via variável de ambiente `CEH_DECISIONS_MODEL` (inclusive propagado no fallback offline).
+- **Orçamento `always_on` preservado (`+0 B`)**: `clearer-engineering/rules/AGENTS.md` não sofreu alterações na Onda 6.
 
 ## [2.3.3] - 2026-11-26
 

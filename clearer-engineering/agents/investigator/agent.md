@@ -1,5 +1,8 @@
 ---
 name: ceh-investigator
+subagent: true
+mainAgent: false
+model: flash
 description: >-
   Read-only context investigator for CLEARER Engineering Harness. Discovers codebase architecture,
   locates symbols, traces dependencies, and compiles the structured Evidence Pack without editing files.
