@@ -161,6 +161,25 @@ class TestSessionSnapshot(unittest.TestCase):
         parsed = json.loads(encoded.decode("utf-8"))
         self.assertIn("injectSteps", parsed)
 
+    def test_edge_git_status_failure_reports_unavailable_instead_of_clean(self) -> None:
+        """DADO falha/timeout de git status --short; QUANDO build_snapshot roda; ENTÃO informa status: unavailable (nunca clean)."""
+        orig_runner = _snap_mod._run_git_hardened
+
+        def fake_git(ws: Path, args: list[str], timeout_s: float = 0.35) -> str | None:
+            if args == ["status", "--short"]:
+                return None
+            return orig_runner(ws, args, timeout_s=timeout_s)
+
+        _snap_mod._run_git_hardened = fake_git
+        try:
+            raw = _snap_mod.build_snapshot(self.repo)
+        finally:
+            _snap_mod._run_git_hardened = orig_runner
+
+        msg = json.loads(raw)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("status: unavailable", msg)
+        self.assertNotIn("status: clean", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

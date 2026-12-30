@@ -105,6 +105,29 @@ class TestOutputFilter(unittest.TestCase):
         text = "app.py:2: error\n  > 2 | b = 2\n"
         self.assertEqual(_flt.hydrate_error_context(text, cwd=self.repo, max_extra_bytes=1_000), "")
 
+    def test_edge_hydrate_rejects_fifo_without_blocking(self) -> None:
+        """DADO FIFO/named pipe no workspace citado em erro; QUANDO hidratado; ENTÃO rejeita sem travar."""
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("mkfifo indisponível nesta plataforma")
+        fifo_path = self.repo / "pipe.ts"
+        os.mkfifo(fifo_path)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import importlib.util, pathlib, sys; "
+                "s=importlib.util.spec_from_file_location('f', sys.argv[1]); "
+                "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                "assert m.hydrate_error_context('pipe.ts(1,1): error E1\\n', pathlib.Path(sys.argv[2]), 1000) == ''",
+                str(FILTER_SCRIPT),
+                str(self.repo),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_edge_utf8_multibyte_boundaries_and_water_filling(self) -> None:
         """DADO texto com acentos, travessão e emojis; QUANDO cortado; ENTÃO UTF-8 permanece válido."""
         text = ("café — 🚀 " * 250) + "\nFIM_EMOJI_✅"

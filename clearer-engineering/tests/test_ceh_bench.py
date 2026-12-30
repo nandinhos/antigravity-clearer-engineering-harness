@@ -127,6 +127,21 @@ class TestCehBench(unittest.TestCase):
         res_missing = self._run_bench("analyze", str(self.base / "nope.jsonl"), "--json")
         self.assertEqual(res_missing.returncode, 1)
 
+    def test_edge_structured_error_counted_only_once(self) -> None:
+        """DADO erro estruturado com message e outro apenas com code; ENTÃO cada erro SSE/rede é contado exatamente 1 vez."""
+        p = self._write_jsonl(
+            "structured_err.jsonl",
+            [
+                json.dumps({"role": "assistant", "error": {"message": "SSE error: ECONNRESET"}}),
+                json.dumps({"role": "assistant", "error": {"code": "ETIMEDOUT"}}),
+                json.dumps({"role": "assistant", "output": "ok", "error": {"message": "SSE error: 503 Service Unavailable"}}),
+            ],
+        )
+        res = self._run_bench("analyze", str(p), "--json")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["sse_network_errors"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
