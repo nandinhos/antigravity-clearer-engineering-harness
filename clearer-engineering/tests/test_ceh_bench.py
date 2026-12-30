@@ -135,13 +135,14 @@ class TestCehBench(unittest.TestCase):
             [
                 json.dumps({"role": "assistant", "error": {"message": "SSE error: ECONNRESET"}}),
                 json.dumps({"role": "assistant", "error": {"code": "ETIMEDOUT"}}),
+                json.dumps({"role": "assistant", "error": {"code": "ETIMEDOUT", "message": "Request failed"}}),
                 json.dumps({"role": "assistant", "output": "ok", "error": {"message": "SSE error: 503 Service Unavailable"}}),
             ],
         )
         res = self._run_bench("analyze", str(p), "--json")
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
-        self.assertEqual(data["sse_network_errors"], 3)
+        self.assertEqual(data["sse_network_errors"], 4)
 
     def test_edge_local_discovery_includes_agy_cli_transcript_full(self) -> None:
         """DADO layout agy CLI com transcript_full.jsonl e sessao IDE com ambos; QUANDO --local roda; ENTÃO encontra 2 sessoes sem duplicar."""

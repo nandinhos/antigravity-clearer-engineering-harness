@@ -225,11 +225,14 @@ def analyze_files(files: list[Path], since: Optional[datetime.datetime] = None) 
                         sse_network_errors += 1
 
                 err_field = entry.get("error")
-                err_extracted = isinstance(err_field, str) and bool(err_field)
-                if isinstance(err_field, dict):
+                err_matched = False
+                if isinstance(err_field, str) and err_field:
+                    err_matched = bool(_SSE_ERROR_RE.search(err_field))
+                elif isinstance(err_field, dict):
                     nested_err = err_field.get("output") or err_field.get("message") or err_field.get("content")
-                    err_extracted = isinstance(nested_err, str) and bool(nested_err)
-                if not err_extracted and err_field is not None:
+                    if isinstance(nested_err, str) and nested_err:
+                        err_matched = bool(_SSE_ERROR_RE.search(nested_err))
+                if not err_matched and err_field is not None and not isinstance(err_field, str):
                     if _SSE_ERROR_RE.search(json.dumps(err_field, ensure_ascii=False)):
                         sse_network_errors += 1
 
