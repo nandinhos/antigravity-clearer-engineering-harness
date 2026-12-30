@@ -12,3 +12,4 @@ alias ceh-doc-audit='bash ~/.gemini/config/plugins/clearer-engineering/scripts/d
 alias ceh-conselho='bash ~/.gemini/config/plugins/clearer-engineering/scripts/conselho-seniores.sh'
 alias ceh-doctor='sh ~/.gemini/config/plugins/clearer-engineering/scripts/ceh-doctor.sh'
 alias ceh-report='bash ~/.gemini/config/plugins/clearer-engineering/scripts/evidence-report.sh'
+alias ceh-bench='python3 ~/.gemini/config/plugins/clearer-engineering/scripts/ceh_bench.py'

@@ -47,4 +47,14 @@ if [[ -f "$(dirname "$0")/detect-project.sh" ]]; then
     "$(dirname "$0")/detect-project.sh" .
 fi
 
+# 4. Non-blocking oversized rules check (>24.000 B)
+SNAP_SCRIPT="$(dirname "$0")/ceh-session-snapshot.py"
+if [[ -f "$SNAP_SCRIPT" ]] && command -v python3 >/dev/null 2>&1; then
+    RULES_WARN=$(python3 "$SNAP_SCRIPT" --check-rules . 2>/dev/null || true)
+    if [[ -n "$RULES_WARN" ]]; then
+        printf '%s\n' "$RULES_WARN"
+        echo ""
+    fi
+fi
+
 echo "Preflight check completed successfully."

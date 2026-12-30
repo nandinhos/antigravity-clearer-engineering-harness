@@ -123,6 +123,22 @@ run_self_check() {
         _errors=$((_errors + 1))
     fi
 
+    # 5. Verificação não-bloqueante de rules >24.000 B (apenas [WARN], exit 0)
+    _snap_script=""
+    if [ -f "$INSTALLED_PLUGIN_DIR/scripts/ceh-session-snapshot.py" ]; then
+        _snap_script="$INSTALLED_PLUGIN_DIR/scripts/ceh-session-snapshot.py"
+    elif [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/clearer-engineering/scripts/ceh-session-snapshot.py" ]; then
+        _snap_script="$REPO_ROOT/clearer-engineering/scripts/ceh-session-snapshot.py"
+    fi
+    if [ -n "$_snap_script" ] && command -v python3 >/dev/null 2>&1; then
+        _rules_warn=$(python3 "$_snap_script" --check-rules "${CEH_WORKSPACE_DIR:-$PWD}" 2>&1 || true)
+        if [ -n "$_rules_warn" ]; then
+            printf '%s\n' "$_rules_warn"
+        else
+            echo "  ✔ Rules <= 24.000 B: OK"
+        fi
+    fi
+
     if [ "$_errors" -eq 0 ]; then
         echo "✔ Self-Check: SUCESSO (ambiente 100% operacional)"
         return 0
