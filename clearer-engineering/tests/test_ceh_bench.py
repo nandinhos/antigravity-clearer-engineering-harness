@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -141,6 +142,32 @@ class TestCehBench(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         self.assertEqual(data["sse_network_errors"], 3)
+
+    def test_edge_local_discovery_includes_agy_cli_transcript_full(self) -> None:
+        """DADO layout agy CLI com transcript_full.jsonl e sessao IDE com ambos; QUANDO --local roda; ENTÃO encontra 2 sessoes sem duplicar."""
+        tmp_home = self.base / "home"
+        cli_logs = tmp_home / ".gemini" / "antigravity-cli" / "brain" / "sess-cli" / ".system_generated" / "logs"
+        cli_logs.mkdir(parents=True, exist_ok=True)
+        (cli_logs / "transcript_full.jsonl").write_text(json.dumps({"role": "assistant", "output": "cli"}) + "\n", encoding="utf-8")
+
+        app_logs = tmp_home / ".gemini" / "antigravity" / "brain" / "sess-app" / ".system_generated" / "logs"
+        app_logs.mkdir(parents=True, exist_ok=True)
+        (app_logs / "transcript.jsonl").write_text(json.dumps({"role": "assistant", "output": "app"}) + "\n", encoding="utf-8")
+        (app_logs / "transcript_full.jsonl").write_text(json.dumps({"role": "assistant", "output": "app-full"}) + "\n", encoding="utf-8")
+
+        env = os.environ.copy()
+        env["HOME"] = str(tmp_home)
+        res = subprocess.run(
+            [sys.executable, str(BENCH_SCRIPT), "analyze", "--local", "--json"],
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["sessions"], 2)
+        self.assertEqual(data["turns"], 2)
 
 
 if __name__ == "__main__":
