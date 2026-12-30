@@ -73,6 +73,16 @@
         "timeout": 10
       }
     ]
+  },
+  "ceh-session-snapshot": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/.gemini/config/plugins/clearer-engineering/scripts/ceh-session-snapshot.py\"",
+        "timeout": 5
+      }
+    ]
   }
 }
 

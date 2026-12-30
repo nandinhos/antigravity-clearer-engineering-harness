@@ -498,6 +498,18 @@ run_test "Onda P0 Security Hardening: Bypasses G9, AST, find/rm, adapters e diff
 run_test "Video Project Detection: Marcadores leves e instalação idempotente em .agents/" \
     "bash '$PLUGIN_DIR/tests/test-video-detection.sh' >/dev/null 2>&1"
 
+# 52. SessionStart Snapshot Hook & Detector de Rules >24KB (Onda 8)
+run_test "SessionStart Snapshot: Snapshot read-only <=1500B, skip-list e detector >24KB" \
+    "python3 '$PLUGIN_DIR/tests/test_session_snapshot.py' >/dev/null 2>&1"
+
+# 53. Output Filter Head-Tail + Spill Seguro + Error-Hydrate + test-runner (Onda 8)
+run_test "Output Filter: UTF-8 Head-Tail, water-filling, spill 0600, blocklist e test-runner" \
+    "python3 '$PLUGIN_DIR/tests/test_output_filter.py' >/dev/null 2>&1"
+
+# 54. Benchmark Offline de Transcripts (Onda 8)
+run_test "CEH Bench: Análise e comparação offline read-only de transcript.jsonl" \
+    "python3 '$PLUGIN_DIR/tests/test_ceh_bench.py' >/dev/null 2>&1"
+
 
 
 if [[ "$CEH_PARALLEL_POOL" -eq 1 ]]; then

@@ -30,6 +30,7 @@ echo -e "  ${GREEN}ceh-doctor${NC}      : Diagnóstico de integridade, verifica�
 echo -e "  ${GREEN}ceh-report${NC}      : Gerar relatório determinístico de evidências (Invariante 6)"
 echo -e "  ${GREEN}ceh-monitor${NC}     : Monitor em tempo real de tarefas em background e testes (cadência 25s)"
 echo -e "  ${GREEN}ceh-doc-audit${NC}   : Executar auditoria estrutural de documentação e frontmatters"
+echo -e "  ${GREEN}ceh-bench${NC}       : Benchmark offline read-only de métricas em transcript.jsonl"
 
 echo ""
 echo -e "${BOLD}${CYAN}▶ NÍVEIS DE RIGOR POR AMBIENTE (SAFETY GATE):${NC}"

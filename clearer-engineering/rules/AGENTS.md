@@ -37,6 +37,8 @@ Engenharia orientada a evidências, determinismo e blast radius mínimo.
 - **Testes Ponytail**: `Unitário -> Integração -> E2E` (E2E só risco CRÍTICO); BDD (`DADO/QUANDO/ENTÃO`, `Happy + Unhappy + Edge`); mocks só em fronteiras externas.
 - **Segurança**: entrada não confiável, auth/acesso no backend, zero segredos no repo; relatórios sensíveis exigem `chmod 0600` comprovado via `stat`.
 - **Inline & Zero-Zombie**: proibido `python3 -c`/`php -r`/`node -e` com `\n` literal (use one-liner ou `<artifactDir>/scratch/`); proibido `find /`, `find ~`, `grep -r /`; timeout <= 30s com `os.killpg`; `git_inspect.py` para diffs grandes.
+- **Higiene de Imagem (`>150k`)**: abaixo de `150k`, até 1–2 prints (sugira `/compact` antes de codar); acima ou em lote, delegue e retorne texto.
+- **Cache & Turno**: reúse snapshot `SessionStart` antes de `ls`/`git status`; não troque modelo/esforço na sessão; evite turno solo de `update_steps`/`update_focus`.
 
 ## 5. Ponytail UX & Onboarding
 - **UX**: H1 ação; H2 passos numerados; H3 1 próximo passo (<2min); H4 isole tangentes; H5 estado (`Passo X de Y`); H6 estimativa arquivos/linhas; H7 destaque `OBSERVED`; H8 erros diretos; H9 listas <=5 itens; H10 sem saudações/fechamentos; H11 heartbeat 25s (`task_monitor.md` + `schedule`); H12 1 frase em cadeias >2 tools. Concisão nunca sobrepõe Safety Gate, Evidência ou Response Contract.
