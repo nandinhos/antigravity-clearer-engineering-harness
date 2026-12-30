@@ -225,7 +225,14 @@ def analyze_files(files: list[Path], since: Optional[datetime.datetime] = None) 
                         sse_network_errors += 1
 
                 err_field = entry.get("error")
-                if not isinstance(err_field, str) and err_field is not None:
+                err_matched = False
+                if isinstance(err_field, str) and err_field:
+                    err_matched = bool(_SSE_ERROR_RE.search(err_field))
+                elif isinstance(err_field, dict):
+                    nested_err = err_field.get("output") or err_field.get("message") or err_field.get("content")
+                    if isinstance(nested_err, str) and nested_err:
+                        err_matched = bool(_SSE_ERROR_RE.search(nested_err))
+                if not err_matched and err_field is not None and not isinstance(err_field, str):
                     if _SSE_ERROR_RE.search(json.dumps(err_field, ensure_ascii=False)):
                         sse_network_errors += 1
 
@@ -253,12 +260,16 @@ def _discover_local_transcripts(recent: Optional[int] = None) -> list[Path]:
     roots = [
         home / ".gemini" / "antigravity" / "brain",
         home / ".gemini" / "antigravity-ide" / "brain",
+        home / ".gemini" / "antigravity-cli" / "brain",
     ]
     found: list[Path] = []
     for root in roots:
         if not root.is_dir():
             continue
         found.extend(root.glob("*/.system_generated/logs/transcript.jsonl"))
+        for full_p in root.glob("*/.system_generated/logs/transcript_full.jsonl"):
+            if not (full_p.parent / "transcript.jsonl").is_file():
+                found.append(full_p)
         found.extend(root.glob("*/transcript.jsonl"))
     found = sorted(set(p for p in found if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
     if recent is not None and recent > 0:
@@ -275,7 +286,11 @@ def _resolve_target_files(target: Optional[str], use_local: bool, recent: Option
     if path.is_file():
         return [path]
     if path.is_dir():
-        candidates = sorted(path.glob("**/transcript.jsonl"))
+        candidates = list(path.glob("**/transcript.jsonl"))
+        for full_p in path.glob("**/transcript_full.jsonl"):
+            if not (full_p.parent / "transcript.jsonl").is_file():
+                candidates.append(full_p)
+        candidates = sorted(set(candidates))
         if recent is not None and recent > 0:
             candidates = sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)[:recent]
         return candidates

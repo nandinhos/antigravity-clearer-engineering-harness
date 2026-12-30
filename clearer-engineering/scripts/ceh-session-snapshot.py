@@ -243,7 +243,7 @@ def _run_git_hardened(workspace_dir: Path, args: list[str], timeout_s: float = G
     return res.stdout.strip()
 
 
-def _detect_env_and_git(workspace_dir: Path) -> tuple[str, Optional[str], list[str], list[str]]:
+def _detect_env_and_git(workspace_dir: Path) -> tuple[str, Optional[str], Optional[list[str]], list[str]]:
     """Coleta rótulo de ambiente (reusando ceh_core.environment) e resumo git hardened."""
     env_label = "DEV"
     if detect_environment is not None:
@@ -258,8 +258,11 @@ def _detect_env_and_git(workspace_dir: Path) -> tuple[str, Optional[str], list[s
         return env_label, None, [], []
 
     branch = _run_git_hardened(workspace_dir, ["branch", "--show-current"]) or "DETACHED"
-    status_out = _run_git_hardened(workspace_dir, ["status", "--short"]) or ""
-    status_lines = [line.strip() for line in status_out.splitlines() if line.strip()][:MAX_STATUS_LINES]
+    status_out = _run_git_hardened(workspace_dir, ["status", "--short"])
+    if status_out is None:
+        status_lines: Optional[list[str]] = None
+    else:
+        status_lines = [line.strip() for line in status_out.splitlines() if line.strip()][:MAX_STATUS_LINES]
     log_out = _run_git_hardened(workspace_dir, ["log", "-n", str(MAX_LOG_LINES), "--oneline"]) or ""
     log_lines = [line.strip() for line in log_out.splitlines() if line.strip()][:MAX_LOG_LINES]
     return env_label, branch, status_lines, log_lines
@@ -385,6 +388,8 @@ def build_snapshot(workspace_dir: Path) -> str:
         lines.append(f"branch={branch}")
     if status_lines:
         lines.append(f"status({len(status_lines)}): {'; '.join(status_lines)}")
+    elif status_lines is None and branch is not None:
+        lines.append("status: unavailable")
     elif branch is not None:
         lines.append("status: clean")
     if log_lines:

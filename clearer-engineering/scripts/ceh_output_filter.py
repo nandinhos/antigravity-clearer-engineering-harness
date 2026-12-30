@@ -335,6 +335,8 @@ def _read_safe_source_lines(raw_path: str, cwd: Path) -> Optional[tuple[Path, li
         flags = os.O_RDONLY
         if hasattr(os, "O_NOFOLLOW"):
             flags |= os.O_NOFOLLOW
+        if hasattr(os, "O_NONBLOCK"):
+            flags |= os.O_NONBLOCK
         fd = os.open(str(real_target), flags)
     except OSError:
         return None
