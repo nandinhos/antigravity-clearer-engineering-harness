@@ -54,6 +54,7 @@ Reload your shell with `source ~/.bashrc` (or `source ~/.zshrc`) to access the c
 | `ceh-preflight` | Runs the full engineering readiness and project integrity check. | Pre-release validation. |
 | `ceh-doctor` | Runs byte-for-byte installation integrity verification (`--verify`) and diagnostics. | Post-install & integrity check. |
 | `ceh-report` | Generates deterministic evidence reports (System One Invariant 6). | Audit & compliance output. |
+| `ceh-bench` | Offline read-only benchmark over `transcript.jsonl` (`analyze`/`compare`). | Session efficiency & cache telemetry. |
 | `ceh-evals` | Runs deterministic smoke-eval suite (5/5 RFC 2119 criteria). | Harness falsifiability tests. |
 | `ceh-doc-audit` | Audits documentation structure, allowed states, and link portability. | Pre-release documentation hygiene. |
 | `ceh-conselho` | Invokes the dynamic multi-model Council of Seniors (optional add-on). | 360º multi-agent deliberation. |
