@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# ==============================================================================
 # test-runner.sh - Evidence-Capturing Test Runner for CLEARER Harness
-# ==============================================================================
 set -u
-
-echo "=== [CEH Deterministic Test Runner] ==="
-echo "Timestamp: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-echo "Working Directory: $(pwd)"
-echo ""
+echo "=== [CEH Deterministic Test Runner] ==="; echo "Timestamp: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"; echo "Working Directory: $(pwd)"; echo ""
 
 # Portable timeout runner (supports Linux timeout, macOS gtimeout or direct fallback)
 _run_with_timeout() {
@@ -152,10 +146,12 @@ if command -v rtk >/dev/null 2>&1; then
     fi
 fi
 
-echo "=========================================="
-echo "COMMAND:   $TEST_CMD"
-echo "=========================================="
-echo ""
+if [[ -z "${CI+x}" && "${CEH_KEEP_ENV_CI:-0}" != "1" ]]; then
+    export CI=1
+    echo "[CEH INFO] CI=1 aplicado por padrão (use CEH_KEEP_ENV_CI=1 ou CI=\"\" para preservar modo local)."
+fi
+
+echo "=========================================="; echo "COMMAND:   $TEST_CMD"; echo "=========================================="; echo ""
 
 OUTPUT_FILE=$(mktemp)
 set +e
@@ -163,12 +159,14 @@ eval "$TEST_CMD" > "$OUTPUT_FILE" 2>&1
 EXIT_CODE=$?
 set -e
 
-cat "$OUTPUT_FILE"
-echo ""
-echo "=========================================="
-echo "EXIT CODE: $EXIT_CODE"
-if [[ $EXIT_CODE -eq 0 ]]; then echo "STATUS:    PASS"; else echo "STATUS:    FAIL"; fi
-echo "=========================================="
+FILTER_PY="$(dirname "${BASH_SOURCE[0]}")/ceh_output_filter.py"
+if [[ -f "$FILTER_PY" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 "$FILTER_PY" --input "$OUTPUT_FILE" --exit-code "$EXIT_CODE" --cwd "$(pwd)" || cat "$OUTPUT_FILE"
+else
+    cat "$OUTPUT_FILE"
+fi
+echo ""; echo "=========================================="; echo "EXIT CODE: $EXIT_CODE"
+if [[ $EXIT_CODE -eq 0 ]]; then echo "STATUS:    PASS"; else echo "STATUS:    FAIL"; fi; echo "=========================================="
 
 # Re-validate worktree and HEAD state post-run before certificate emission (F08)
 DIRTY_AFTER=""

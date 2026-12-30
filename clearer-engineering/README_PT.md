@@ -54,6 +54,7 @@ Após a instalação, recarregue o shell com `source ~/.bashrc` (ou `source ~/.z
 | `ceh-preflight` | Executa a verificação completa de prontidão e integridade do projeto. | Validação antes de releases. |
 | `ceh-doctor` | Verifica integridade byte a byte da instalação (`--verify`) e diagnóstico. | Checagem pós-instalação e integridade. |
 | `ceh-report` | Gera relatório determinístico de evidências (Invariante 6 System One). | Auditoria e conformidade. |
+| `ceh-bench` | Benchmark offline read-only em `transcript.jsonl` (`analyze`/`compare`). | Telemetria de cache e eficiência de sessão. |
 | `ceh-evals` | Executa a bateria determinística de smoke-evals (5/5 critérios RFC 2119). | Testes de falsificabilidade do harness. |
 | `ceh-doc-audit` | Audita a estrutura documental, estados permitidos e portabilidade de links. | Higiene documental antes de releases. |
 | `ceh-conselho` | Convoca a banca multi-modelo do Conselho de Seniores (add-on opcional). | Deliberação e visão analítica 360º. |

@@ -30,9 +30,12 @@ INSPECT → REQUIREMENTS → IMPACT → PLAN → IMPLEMENT → TEST → REVIEW �
 3. Localize os arquivos e testes relacionados à área onde a nova funcionalidade atuará.
 
 ### Passo 2: Requisitos e Limites (Requirements & Boundaries)
-- **Concrete Goal**: O que exatamente a funcionalidade deve fazer?
-- **Explicit Boundaries**: O que está no escopo e o que fica expressamente fora?
-- **Contratos**: Quais APIs, interfaces, tipos ou tabelas precisam ser mantidos intactos?
+- **Gatilho de Entrevista (`clearer-grill`)**: Diante de ambiguidade excludente, risco `HIGH` ou `grill_mode` (`FULL`/`LIGHT`) sinalizado por `ceh-decide route`, execute primeiro a skill `clearer-grill` para congelar o contrato em `docs/specs/<YYYY-MM-DD>-<slug>.md` (nunca em `.ceh/`) e validar `grill-check` (`exit 0`).
+- **Contrato Estruturado**:
+  - **`RIGID`**: Critérios verificáveis binários (contratos, schemas, APIs, tipos, exit codes) que precisam ser entregues e mantidos intactos.
+  - **`FLEXIBLE`**: Autonomia interna do implementador (helpers privados, organização interna) sem impacto no contrato.
+  - **`FORA DE ESCOPO`**: Whitelist negativa explícita do que NÃO será tocado nesta entrega.
+  - **`INVARIANTS`** *(quando `activate_domain_invariants == true`)*: Regras invioláveis de domínio, estado ou segurança.
 
 ### Passo 3: Mapeamento de Impacto (Impact Map)
 - Identifique os arquivos que serão criados ou editados.
@@ -80,4 +83,5 @@ bash scripts/evidence-report.sh \
 - Cada `--claim`/`--criterion` exige prova: arquivo versionado (fixado por sha256) ou `commit:<sha>` na história do HEAD. Sem prova, o item vira `UNSUPPORTED` e o `RESULT` não é `VERIFICADO`.
 - Seções emitidas: `RESULT`, `ENVIRONMENT`, `CHANGES`, `EVIDENCE`, `TESTS`, `REVIEW`, `ACCEPTANCE`, `REMAINING RISKS`, `CONFIDENCE`.
 - Use `--strict` quando a entrega não puder seguir sem `VERIFICADO` (exit 1).
+- **Fechamento do Spec Versionável**: Se existir spec em `docs/specs/<YYYY-MM-DD>-<slug>.md`, atualize o Bloco 4 (evidências, desvios da Zero-Decision Rule e acertos/rejeições) e acione `learned-lesson` para aprendizados comprovados.
 
