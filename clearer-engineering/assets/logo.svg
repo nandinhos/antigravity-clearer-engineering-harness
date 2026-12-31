@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="aw-title">
+  <title id="aw-title">Antigravity World</title>
+  <defs>
+    <linearGradient id="aw-night" x2=".75" y2="1">
+      <stop stop-color="#162747"/>
+      <stop offset="1" stop-color="#050819"/>
+    </linearGradient>
+    <linearGradient id="aw-wing" x1=".3" x2=".65" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#d6efff"/>
+      <stop offset="1" stop-color="#849aff"/>
+    </linearGradient>
+    <linearGradient id="aw-orbit" x1="0" y1="1" x2="1" y2=".2">
+      <stop stop-color="#6366f1"/>
+      <stop offset=".52" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#51ffe1"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#aw-night)"/>
+  <path fill="url(#aw-wing)" d="M52 170 116 48Q128 26 140 48L175 115Q163 123 148 129L128 87 94 158Q71 167 52 170ZM163 163Q179 156 190 148L217 201H181Z"/>
+  <path fill="url(#aw-orbit)" d="M65 134C-6 193 63 188 143 149 199 122 242 78 170 86 262 60 246 117 154 164 44 220-22 202 65 134Z"/>
+</svg>

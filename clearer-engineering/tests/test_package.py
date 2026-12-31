@@ -57,6 +57,14 @@ class TestPackage(unittest.TestCase):
         subprocess.run([sys.executable, str(PACKAGE_TOOL), "--all", "--out", str(pkg_base)], check=True, capture_output=True)
 
         # 1. Antigravity
+        agy_manifest = json.loads((pkg_base / "antigravity" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(agy_manifest["logo"], "assets/logo.svg")
+        agy_logo = pkg_base / "antigravity" / agy_manifest["logo"]
+        self.assertTrue(agy_logo.is_file(), f"Logo ausente no pacote Antigravity: {agy_logo}")
+        self.assertEqual(
+            agy_logo.read_bytes(),
+            (REPO_ROOT / "clearer-engineering" / "assets" / "logo.svg").read_bytes(),
+        )
         agy_hooks = json.loads((pkg_base / "antigravity" / "hooks.json").read_text(encoding="utf-8"))
         self.assertIn("ceh-safety-gate", agy_hooks)
         self.assertTrue(agy_hooks["ceh-safety-gate"]["enabled"])

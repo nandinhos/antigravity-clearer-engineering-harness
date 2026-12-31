@@ -90,8 +90,8 @@ def package_antigravity(out_dir: Path) -> None:
         if src.is_file():
             _copy_file_deterministic(src, out_dir / f)
 
-    # 2. Copiar diretórios de regras, perfis, agentes, config, skills, tests
-    for d in ["agents", "config", "profiles", "rules", "skills", "tests"]:
+    # 2. Copiar diretórios de regras, perfis, agentes, assets, config, skills, tests
+    for d in ["agents", "assets", "config", "profiles", "rules", "skills", "tests"]:
         src_d = SOURCE_DIR / d
         if src_d.is_dir():
             _copy_dir_deterministic(src_d, out_dir / d)
