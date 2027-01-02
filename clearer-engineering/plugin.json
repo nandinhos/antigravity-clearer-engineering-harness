@@ -2,6 +2,7 @@
   "name": "clearer-engineering",
   "version": "2.5.0",
   "description": "CLEARER Engineering Harness (CEH) - Evidence-driven software engineering harness for Google Antigravity with Risk Dial, Adversarial Review, and Evidence Auditing.",
+  "logo": "assets/logo.svg",
   "author": {
     "name": "CLEARER Engineering Team"
   },
